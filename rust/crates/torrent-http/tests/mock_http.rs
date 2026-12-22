@@ -57,10 +57,10 @@ async fn respond(
     body: &[u8],
     send_body: bool,
 ) -> std::io::Result<()> {
-    let mut head = format!(
-        "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n",
-        body.len()
-    );
+    let mut head = format!("HTTP/1.1 {status}\r\nConnection: close\r\n");
+    if send_body {
+        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
     for (name, value) in headers {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
@@ -104,6 +104,7 @@ async fn handle(mut socket: TcpStream, mock: Mock) -> std::io::Result<()> {
     }
 
     if method == "HEAD" {
+        headers.push(("Content-Length".to_owned(), total.to_string()));
         return respond(&mut socket, "200 OK", &headers, b"", false).await;
     }
 

@@ -83,14 +83,8 @@ mod tests {
     #[test]
     fn absent_or_foreign_unit_is_full() {
         assert_eq!(parse_range(None, 100), RangeOutcome::Full);
-        assert_eq!(
-            parse_range(Some("items=0-1"), 100),
-            RangeOutcome::Full
-        );
-        assert_eq!(
-            parse_range(Some("bytes=abc"), 100),
-            RangeOutcome::Full
-        );
+        assert_eq!(parse_range(Some("items=0-1"), 100), RangeOutcome::Full);
+        assert_eq!(parse_range(Some("bytes=abc"), 100), RangeOutcome::Full);
     }
 
     #[test]
@@ -119,10 +113,7 @@ mod tests {
         // A suffix longer than the file is the whole file.
         assert_eq!(
             parse_range(Some("bytes=-5000"), 1000),
-            RangeOutcome::Partial {
-                start: 0,
-                end: 999
-            }
+            RangeOutcome::Partial { start: 0, end: 999 }
         );
     }
 
@@ -130,17 +121,11 @@ mod tests {
     fn end_is_clamped_and_single_byte_works() {
         assert_eq!(
             parse_range(Some("bytes=0-0"), 10),
-            RangeOutcome::Partial {
-                start: 0,
-                end: 0
-            }
+            RangeOutcome::Partial { start: 0, end: 0 }
         );
         assert_eq!(
             parse_range(Some("bytes=5-999"), 10),
-            RangeOutcome::Partial {
-                start: 5,
-                end: 9
-            }
+            RangeOutcome::Partial { start: 5, end: 9 }
         );
     }
 
@@ -180,10 +165,7 @@ mod tests {
     fn unit_is_case_insensitive() {
         assert_eq!(
             parse_range(Some("Bytes=0-9"), 100),
-            RangeOutcome::Partial {
-                start: 0,
-                end: 9
-            }
+            RangeOutcome::Partial { start: 0, end: 9 }
         );
     }
 }
