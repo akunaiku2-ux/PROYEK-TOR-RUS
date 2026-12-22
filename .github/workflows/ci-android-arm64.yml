@@ -1,0 +1,173 @@
+name: CI — Android Hybrid APK (arm64-v8a ONLY, 16 KB Aligned)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app-android/**"
+      - "rust/**"
+      - ".github/workflows/ci-android-arm64.yml"
+  pull_request:
+    paths:
+      - "app-android/**"
+      - "rust/**"
+      - ".github/workflows/ci-android-arm64.yml"
+
+concurrency:
+  group: ci-android-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-android-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK LTS
+        run: |
+          sdkmanager "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install Rust toolchain + aarch64-linux-android
+        uses: dtolnay/rust-toolchain@master
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: ci-android-arm64-v1
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build libtorrent_ffi.so (arm64-v8a ONLY, 16 KB aligned)
+        env:
+          RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
+        run: |
+          mkdir -p app-android/app/src/main/jniLibs
+          cargo ndk -t arm64-v8a --platform 26 \
+            -o app-android/app/src/main/jniLibs \
+            build --manifest-path rust/Cargo.toml --release -p torrent-ffi --locked
+
+      - name: Verify 16 KB ELF LOAD alignment & required symbols
+        run: |
+          SO="app-android/app/src/main/jniLibs/arm64-v8a/libtorrent_ffi.so"
+          test -f "$SO"
+          READELF=$(find "$ANDROID_NDK_HOME" -name llvm-readelf | head -n1)
+          "$READELF" -l "$SO" | tee /tmp/readelf.txt
+          python3 -c "
+          import re, sys
+          data = open('/tmp/readelf.txt').read()
+          # Tangani format single-line maupun multi-line llvm-readelf LOAD segment
+          aligns = [int(m, 16) for m in re.findall(r'LOAD[\s\S]{0,160}?[RWE ]+\s+0x([0-9a-fA-F]+)\s*$', data, re.M)]
+          if not aligns:
+              print('ERROR: Unable to parse LOAD segment alignment from llvm-readelf output')
+              sys.exit(1)
+          print('LOAD Alignments:', [hex(a) for a in aligns])
+          assert all(a >= 0x4000 for a in aligns), f'16 KB alignment FAILED: {[hex(a) for a in aligns]}'
+          "
+          NM=$(find "$ANDROID_NDK_HOME" -name llvm-nm | head -n1)
+          "$NM" -D "$SO" | grep -E "uniffi_torrent_ffi" | head -n 5
+
+      - name: Generate Kotlin UniFFI bindings (uniffi 0.32.2 local crate)
+        run: |
+          mkdir -p app-android/app/src/main/java
+          cargo run --manifest-path rust/Cargo.toml -p uniffi-bindgen -- \
+            generate --library app-android/app/src/main/jniLibs/arm64-v8a/libtorrent_ffi.so \
+            --language kotlin \
+            --out-dir app-android/app/src/main/java
+          find app-android/app/src/main/java -name "*.kt" | head -n 20
+
+      - name: Verify no banned Material 2 imports or global cleartext HTTP
+        run: |
+          if grep -rn "import androidx\.compose\.material\." app-android/app/src/main/kotlin/ | grep -v "material3" | grep -v "icons"; then
+            echo "ERROR: UI-HC-05 violated — Material 2 import detected!"
+            exit 1
+          fi
+          if grep -rn 'usesCleartextTraffic="true"' app-android/app/src/main/AndroidManifest.xml; then
+            echo "ERROR: UI-HC-07 violated — global usesCleartextTraffic is forbidden!"
+            exit 1
+          fi
+
+      - name: Run Android unit tests & Lint
+        run: |
+          chmod +x app-android/gradlew
+          ./app-android/gradlew -p app-android :app:testDebugUnitTest :app:lintDebug
+
+      - name: Decode release keystore (if GitHub Secret exists)
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > /tmp/release.jks
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Assemble APK (release signed if keystore present, else debug APK)
+        env:
+          RELEASE_STORE_FILE: /tmp/release.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ "${{ steps.keystore.outputs.has_keystore }}" = "true" ]; then
+            ./app-android/gradlew -p app-android :app:assembleRelease
+            APK=$(find app-android/app/build/outputs/apk/release -name "*.apk" | head -n1)
+            SIGN_STATUS="signed-release"
+          else
+            ./app-android/gradlew -p app-android :app:assembleDebug
+            APK=$(find app-android/app/build/outputs/apk/debug -name "*.apk" | head -n1)
+            SIGN_STATUS="debug-unsigned-no-secret"
+          fi
+          test -f "$APK"
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          echo "SIGN_STATUS=$SIGN_STATUS" >> "$GITHUB_ENV"
+
+      - name: Assert APK contains ONLY arm64-v8a ABI & log size
+        run: |
+          unzip -l "$APK_PATH" | grep "lib/" | tee /tmp/apk_libs.txt
+          if grep -E "lib/(armeabi|x86|x86_64)/" /tmp/apk_libs.txt; then
+            echo "ERROR: Forbidden non-arm64-v8a ABI found in APK!"
+            exit 1
+          fi
+          grep -q "lib/arm64-v8a/libtorrent_ffi.so" /tmp/apk_libs.txt
+          SIZE=$(ls -lh "$APK_PATH" | awk '{print $5}')
+          {
+            echo "### Android APK Build Summary"
+            echo "- **ABI:** \`arm64-v8a\` ONLY (16 KB ELF verified)"
+            echo "- **Signing:** \`$SIGN_STATUS\`"
+            echo "- **Size:** \`$SIZE\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-apk
+          path: ${{ env.APK_PATH }}
+          if-no-files-found: error
