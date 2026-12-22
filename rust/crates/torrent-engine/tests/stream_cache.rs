@@ -97,10 +97,11 @@ async fn warm_up_restores_priorities_and_quota_evicts_the_idle_file() {
     std::fs::create_dir_all(&dir).expect("dir");
     let data = payload();
     let (torrent, hash) = make_torrent(&dir, &data).await;
-    seed_cache(&dir, &hash, &data);
 
     // A quota of one byte: once the stream closes, the file is over quota and gets evicted.
+    // The engine clears stale stream-only files when it starts, so the cache is seeded after.
     let engine = engine_with_cache(&dir, 1).await;
+    seed_cache(&dir, &hash, &data);
     let added = engine
         .add_stream_only_bytes(torrent, false)
         .await
@@ -143,9 +144,9 @@ async fn open_stream_protects_files_and_keep_moves_them_into_downloads() {
     std::fs::create_dir_all(&dir).expect("dir");
     let data = payload();
     let (torrent, hash) = make_torrent(&dir, &data).await;
-    seed_cache(&dir, &hash, &data);
 
     let engine = engine_with_cache(&dir, 1).await;
+    seed_cache(&dir, &hash, &data);
     engine
         .add_stream_only_bytes(torrent, false)
         .await
