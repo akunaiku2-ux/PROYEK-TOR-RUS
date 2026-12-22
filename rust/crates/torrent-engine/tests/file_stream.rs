@@ -34,7 +34,10 @@ async fn wait_finished(engine: &Engine, hash: &str) -> Progress {
         if p.finished {
             return p;
         }
-        assert!(start.elapsed() < Duration::from_secs(60), "timed out: {p:?}");
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "timed out: {p:?}"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
