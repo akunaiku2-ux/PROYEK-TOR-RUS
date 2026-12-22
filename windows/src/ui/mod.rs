@@ -17,7 +17,7 @@ pub mod shell;
 use crate::state::app_state::{AppState, Message, TorrentState};
 use crate::theme::palette::Palette;
 use iced::widget::{container, text};
-use iced::{Element, Background, Border, Color, Length, Padding, Shadow, Vector};
+use iced::{Background, Border, Color, Element, Length, Padding, Shadow, Vector};
 
 // ---------------------------------------------------------------------------
 // Design-system primitives (mirrors docs/design-system.md)

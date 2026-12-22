@@ -1,7 +1,7 @@
 //! Storage Cleaner: real on-disk category sizes and reclaim estimate (UI §8.2).
 
 use iced::widget::{button, column, container, row, text};
-use iced::{Element, Alignment::Center, Fill, Theme};
+use iced::{Alignment::Center, Element, Fill, Theme};
 
 use crate::state::app_state::{AppState, Message};
 use crate::state::format;

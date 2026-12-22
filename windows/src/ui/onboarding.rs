@@ -1,7 +1,7 @@
 //! First-run onboarding: Welcome → Mode → Permissions → done (UI spec §8.1).
 
 use iced::widget::{button, column, container, row, text};
-use iced::{Element, Alignment::Center, Fill, Length, Theme};
+use iced::{Alignment::Center, Element, Fill, Length, Theme};
 
 use crate::state::app_state::{AppState, LANG_CHOICES, Message};
 use crate::state::i18n::{TextKey, t};

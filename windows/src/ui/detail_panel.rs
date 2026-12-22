@@ -3,7 +3,7 @@
 //! bitmap arrives with the engine session (core-ready); file priorities are real UI state.
 
 use iced::widget::{button, column, container, pick_list, progress_bar, row, scrollable, text};
-use iced::{Element, Alignment::Center, Fill, Length, Theme};
+use iced::{Alignment::Center, Element, Fill, Length, Theme};
 
 use crate::state::app_state::{AppState, FilePriority, Message, TorrentRow};
 use crate::state::format;

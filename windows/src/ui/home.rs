@@ -1,7 +1,7 @@
 //! Home: torrent list with filter chips, per-row actions and empty/loading states (UI §8.2).
 
 use iced::widget::{button, column, container, progress_bar, row, text};
-use iced::{Element, Alignment::Center, Fill, Theme};
+use iced::{Alignment::Center, Element, Fill, Theme};
 
 use crate::state::app_state::{AppState, Filter, Message, TorrentRow, TorrentState};
 use crate::state::format;
