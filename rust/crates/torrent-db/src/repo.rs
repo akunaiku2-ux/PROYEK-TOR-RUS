@@ -157,6 +157,15 @@ pub fn set_verified_bytes(
     )
 }
 
+/// Store only the verified byte total. Used by checkpoints, which do not track upload totals.
+pub fn set_verified_progress(db: &Db, id: &str, verified_bytes: i64) -> Result<()> {
+    update_one(
+        db,
+        "UPDATE torrents SET verified_bytes = ?2 WHERE id = ?1",
+        params![id, verified_bytes],
+    )
+}
+
 /// Set or clear the `needs_recheck` flag (ledger guard, bug #735).
 pub fn set_needs_recheck(db: &Db, id: &str, needs: bool) -> Result<()> {
     update_one(
