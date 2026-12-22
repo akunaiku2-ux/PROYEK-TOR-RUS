@@ -55,7 +55,7 @@ pub fn view<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
 
     let mut tabs = row![].spacing(4);
     for (id, key) in TABS {
-        let name = t(state.lang, key);
+        let name = t_label(state, key);
         let selected = state.detail_tab == id;
         let (fg, bg) = if selected {
             (pal.on_primary, pal.primary)
