@@ -7,12 +7,14 @@
 //!   appear in this crate's public signatures.
 
 pub mod adapter;
+pub mod events;
 pub mod journal;
 pub mod ledger_guard;
 pub mod piece_map;
 pub mod policy;
 pub mod registry;
 pub mod sanitize;
+pub mod supervisor;
 
 /// The exact `anefzaoui/rqbit` commit this crate is built against. Must match ADR-0002 and
 /// `Cargo.toml`.

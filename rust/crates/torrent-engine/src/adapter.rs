@@ -9,13 +9,16 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, ListenerMode, ListenerOptions,
-    ManagedTorrent, Session, SessionOptions,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, Api, ListenerMode, ListenerOptions,
+    ManagedTorrent, PieceOrder, Session, SessionOptions,
 };
 use thiserror::Error;
+use tokio::sync::broadcast;
 
+use crate::events::EngineEvent;
 use crate::policy::MseMode;
 use crate::registry::{Registry, RegistryError};
 
@@ -25,10 +28,13 @@ pub enum EngineError {
     Engine(String),
     #[error("unknown torrent {0}")]
     Unknown(String),
-    /// Refused to remove: metadata is not resolved yet. The fork's `Session::delete` panics in
-    /// this state (`expect("TODO")`), so the adapter never calls it.
+    /// Refused: metadata is not resolved yet. The fork's `Session::delete` panics in this state
+    /// (`expect("TODO")`), so the adapter never calls it.
     #[error("torrent {0} has no resolved metadata yet; retry when it is resolved")]
     NotResolved(String),
+    /// Refused: private torrents (BEP 27) keep their tracker list from the metainfo.
+    #[error("torrent {0} is private: its trackers cannot be edited")]
+    PrivateTorrent(String),
     #[error(transparent)]
     Registry(#[from] RegistryError),
 }
@@ -49,9 +55,20 @@ pub struct EngineConfig {
 /// Byte-level progress of one torrent, as reported by the engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
+    /// Bytes of verified pieces (never file sizes on disk, CORE-HC-13).
     pub progress_bytes: u64,
     pub total_bytes: u64,
+    pub uploaded_bytes: u64,
     pub finished: bool,
+    /// Peers with a live connection.
+    pub live_peers: u32,
+}
+
+/// What a torrent was added from, kept so that its tracker list can be rebuilt.
+#[derive(Debug, Clone)]
+enum AddSource {
+    Magnet(String),
+    Bytes(Vec<u8>),
 }
 
 /// The engine: one rqbit session plus the handles it manages.
@@ -59,6 +76,8 @@ pub struct Engine {
     session: Arc<Session>,
     registry: Registry,
     handles: Mutex<HashMap<String, Arc<ManagedTorrent>>>,
+    sources: Mutex<HashMap<String, AddSource>>,
+    events: broadcast::Sender<EngineEvent>,
     next_id: AtomicU64,
 }
 
@@ -88,12 +107,25 @@ impl Engine {
             .await
             .map_err(|e| EngineError::Engine(e.to_string()))?;
         session.set_encryption(cfg.mse.to_engine());
+        let (events, _) = broadcast::channel(256);
         Ok(Self {
             session,
             registry: Registry::new(),
             handles: Mutex::new(HashMap::new()),
+            sources: Mutex::new(HashMap::new()),
+            events,
             next_id: AtomicU64::new(1),
         })
+    }
+
+    /// Subscribe to engine events. Subscribe before the work that may emit them.
+    pub fn events(&self) -> broadcast::Receiver<EngineEvent> {
+        self.events.subscribe()
+    }
+
+    /// Publish an event. Dropped silently when nobody listens.
+    pub fn emit(&self, event: EngineEvent) {
+        let _ = self.events.send(event);
     }
 
     /// Add a magnet link. Returns the lowercase info-hash hex. Adding an existing torrent is not
@@ -103,7 +135,7 @@ impl Engine {
             paused,
             ..Default::default()
         };
-        self.add(AddTorrent::from_url(uri.to_owned()), opts).await
+        self.add(AddSource::Magnet(uri.to_owned()), opts).await
     }
 
     /// Add a `.torrent` file from its bytes.
@@ -124,7 +156,7 @@ impl Engine {
             initial_peers: Some(peers),
             ..Default::default()
         };
-        self.add(AddTorrent::from_bytes(bytes), opts).await
+        self.add(AddSource::Bytes(bytes), opts).await
     }
 
     /// Add a torrent whose data already exists on disk: a seed, or a resume of a ledger entry.
@@ -142,10 +174,14 @@ impl Engine {
             overwrite: true,
             ..Default::default()
         };
-        self.add(AddTorrent::from_bytes(bytes), opts).await
+        self.add(AddSource::Bytes(bytes), opts).await
     }
 
-    async fn add(&self, add: AddTorrent<'_>, opts: AddTorrentOptions) -> Result<String> {
+    async fn add(&self, source: AddSource, opts: AddTorrentOptions) -> Result<String> {
+        let add = match &source {
+            AddSource::Magnet(uri) => AddTorrent::from_url(uri.clone()),
+            AddSource::Bytes(bytes) => AddTorrent::from_bytes(bytes.clone()),
+        };
         // Network work happens here, outside every lock.
         let resp = self
             .session
@@ -168,28 +204,46 @@ impl Engine {
         }
         self.handles
             .lock()
-            .map_err(|_| EngineError::Engine("handle map poisoned".to_owned()))?
+            .map_err(|_| poisoned())?
             .insert(hash.clone(), handle);
+        self.sources
+            .lock()
+            .map_err(|_| poisoned())?
+            .insert(hash.clone(), source);
         Ok(hash)
     }
 
     fn handle(&self, hash: &str) -> Result<Arc<ManagedTorrent>> {
         self.handles
             .lock()
-            .map_err(|_| EngineError::Engine("handle map poisoned".to_owned()))?
+            .map_err(|_| poisoned())?
             .get(hash)
             .cloned()
             .ok_or_else(|| EngineError::Unknown(hash.to_owned()))
     }
 
-    /// Current byte progress of a torrent.
+    /// Current progress of a torrent.
     pub fn progress(&self, hash: &str) -> Result<Progress> {
         let s = self.handle(hash)?.stats();
         Ok(Progress {
             progress_bytes: s.progress_bytes,
             total_bytes: s.total_bytes,
+            uploaded_bytes: s.uploaded_bytes,
             finished: s.finished,
+            live_peers: s.live.as_ref().map_or(0, |l| l.snapshot.peer_stats.live),
         })
+    }
+
+    /// One flag per piece: `true` when the engine has the piece verified.
+    pub fn have_pieces(&self, hash: &str) -> Result<Vec<bool>> {
+        let h = self.handle(hash)?;
+        let api = Api::new(Arc::clone(&self.session), None);
+        let (bits, total) = api
+            .api_dump_haves(TorrentIdOrHash::Hash(h.info_hash()))
+            .map_err(|e| EngineError::Engine(format!("{e:?}")))?;
+        Ok((0..total as usize)
+            .map(|i| i < bits.len() && bits[i])
+            .collect())
     }
 
     pub async fn pause(&self, hash: &str) -> Result<()> {
@@ -208,8 +262,21 @@ impl Engine {
             .map_err(|e| EngineError::Engine(e.to_string()))
     }
 
+    /// Light restart (bug #773 recovery): pause and unpause, which re-requests in-flight pieces.
+    pub async fn restart_light(&self, hash: &str) -> Result<()> {
+        self.pause(hash).await?;
+        self.unpause(hash).await
+    }
+
     pub fn is_paused(&self, hash: &str) -> Result<bool> {
         Ok(self.handle(hash)?.is_paused())
+    }
+
+    /// Whether the metainfo marks the torrent private (BEP 27).
+    pub fn is_private(&self, hash: &str) -> Result<bool> {
+        let h = self.handle(hash)?;
+        h.with_metadata(|m| m.info.info().private)
+            .map_err(|_| EngineError::NotResolved(hash.to_owned()))
     }
 
     /// Cap download speed for one torrent. `None` means unlimited.
@@ -222,13 +289,63 @@ impl Engine {
         Ok(())
     }
 
-    /// Restrict downloads to these file indices (file priorities: skipped files are absent).
+    /// Restrict downloads to these file indices (skipped files are absent).
     pub async fn set_wanted_files(&self, hash: &str, wanted: &HashSet<usize>) -> Result<()> {
         let h = self.handle(hash)?;
         self.session
             .update_only_files(&h, wanted)
             .await
             .map_err(|e| EngineError::Engine(e.to_string()))
+    }
+
+    /// Per-file priority levels: a higher level is downloaded first (see
+    /// [`crate::policy::file_levels`]).
+    pub fn set_file_priorities(&self, hash: &str, levels: Vec<u8>) -> Result<()> {
+        self.handle(hash)?.set_file_priorities(levels);
+        Ok(())
+    }
+
+    /// `true`: in-order (streaming) piece selection. `false`: rarest first.
+    pub fn set_sequential(&self, hash: &str, sequential: bool) -> Result<()> {
+        let order = if sequential {
+            PieceOrder::InOrder {
+                first_and_last_first: true,
+            }
+        } else {
+            PieceOrder::RarestFirst
+        };
+        self.handle(hash)?.set_piece_order(order);
+        Ok(())
+    }
+
+    /// Replace the tracker list. The fork fixes trackers at add time, so the torrent is removed
+    /// from the session (files kept) and added again with the new list. Existing data is reused.
+    /// The returned info hash is unchanged. A torrent that was running is running again afterwards.
+    /// Private torrents are refused.
+    pub async fn replace_trackers(&self, hash: &str, trackers: Vec<String>) -> Result<String> {
+        if self.is_private(hash)? {
+            return Err(EngineError::PrivateTorrent(hash.to_owned()));
+        }
+        let source = self
+            .sources
+            .lock()
+            .map_err(|_| poisoned())?
+            .get(hash)
+            .cloned()
+            .ok_or_else(|| EngineError::Unknown(hash.to_owned()))?;
+        let was_paused = self.is_paused(hash)?;
+        self.remove(hash, false).await?;
+        let opts = AddTorrentOptions {
+            paused: true,
+            overwrite: true,
+            trackers: Some(trackers),
+            ..Default::default()
+        };
+        let new_hash = self.add(source, opts).await?;
+        if !was_paused {
+            self.unpause(&new_hash).await?;
+        }
+        Ok(new_hash)
     }
 
     /// Remove a torrent from the session. Refuses when metadata is unresolved (see
@@ -239,16 +356,11 @@ impl Engine {
         h.with_metadata(|_| ())
             .map_err(|_| EngineError::NotResolved(hash.to_owned()))?;
         self.session
-            .delete(
-                librqbit::api::TorrentIdOrHash::Hash(h.info_hash()),
-                delete_files,
-            )
+            .delete(TorrentIdOrHash::Hash(h.info_hash()), delete_files)
             .await
             .map_err(|e| EngineError::Engine(e.to_string()))?;
-        self.handles
-            .lock()
-            .map_err(|_| EngineError::Engine("handle map poisoned".to_owned()))?
-            .remove(hash);
+        self.handles.lock().map_err(|_| poisoned())?.remove(hash);
+        self.sources.lock().map_err(|_| poisoned())?.remove(hash);
         self.registry.release(hash)?;
         Ok(())
     }
@@ -262,4 +374,8 @@ impl Engine {
     pub async fn shutdown(&self) {
         self.session.stop().await;
     }
+}
+
+fn poisoned() -> EngineError {
+    EngineError::Engine("engine state lock poisoned".to_owned())
 }
