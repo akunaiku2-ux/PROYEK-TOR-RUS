@@ -9,3 +9,8 @@ description = "RSS/Atom auto-download rules engine (BAB 11)."
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[dependencies]
+# Linear-time regex (no catastrophic backtracking, BAB 11).
+regex = "1.13"
+thiserror = "2"
