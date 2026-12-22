@@ -303,7 +303,10 @@ async fn socks5_connect(
     let mut head = [0u8; 4];
     tcp.read_exact(&mut head).await?;
     if head[1] != 0x00 {
-        let message = format!("the proxy refused the connection (SOCKS5 reply {})", head[1]);
+        let message = format!(
+            "the proxy refused the connection (SOCKS5 reply {})",
+            head[1]
+        );
         return Err(proxy_err(message));
     }
     let bound_len = match head[3] {
