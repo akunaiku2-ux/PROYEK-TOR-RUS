@@ -75,17 +75,17 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-home-cache-cleanup: true
+          gradle-version: current
 
       - name: Compile, unit test and lint (Kotlin only — no jniLibs needed)
         id: build
         run: |
-          chmod +x app-android/gradlew
           set +e
-          ./app-android/gradlew -p app-android :app:testDebugUnitTest > /tmp/test.log 2>&1
+          gradle -p app-android :app:testDebugUnitTest > /tmp/test.log 2>&1
           TEST=$?
-          ./app-android/gradlew -p app-android :app:lintDebug > /tmp/lint.log 2>&1
+          gradle -p app-android :app:lintDebug > /tmp/lint.log 2>&1
           LINT=$?
-          ./app-android/gradlew -p app-android :app:assembleDebug > /tmp/assemble.log 2>&1
+          gradle -p app-android :app:assembleDebug > /tmp/assemble.log 2>&1
           ASSEMBLE=$?
           set -e
           echo "test=$TEST" >> "$GITHUB_OUTPUT"
