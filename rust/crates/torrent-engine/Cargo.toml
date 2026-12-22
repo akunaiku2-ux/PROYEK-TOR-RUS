@@ -17,7 +17,7 @@ thiserror = "2"
 # Loopback swarm test (BAB 16): ledger reopen and byte-exact SHA-256 comparison.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 sha2 = "0.10"
-torrent-db = { path = "../torrent-db" }
+torrent-db = { path = "../torrent-db", version = "0.1.0" }
 
 [lints.rust]
 unsafe_code = "forbid"
