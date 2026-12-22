@@ -1,6 +1,8 @@
 //! Integration tests for the loopback stream server, over real TCP on 127.0.0.1.
 
+use std::future::Future;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -28,6 +30,8 @@ fn token_and_target(url: &str) -> (String, String) {
 async fn raw(addr: std::net::SocketAddr, request: &str) -> (String, Vec<u8>) {
     let mut socket = TcpStream::connect(addr).await.expect("connect");
     socket.write_all(request.as_bytes()).await.expect("write");
+    // Half-close: the server finishes the response and then sees EOF, so read_to_end returns.
+    socket.shutdown().await.expect("half-close");
     let mut out = Vec::new();
     socket.read_to_end(&mut out).await.expect("read");
     let split = out
@@ -50,6 +54,108 @@ fn header(head: &str, name: &str) -> Option<String> {
 fn get(target: &str, range: Option<&str>) -> String {
     let range_line = range.map(|r| format!("Range: {r}\r\n")).unwrap_or_default();
     format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n{range_line}\r\n")
+}
+
+/// A piece source over bytes in memory, standing in for a live torrent.
+struct MemSource(Vec<u8>);
+
+impl torrent_stream::reader::PieceSource for MemSource {
+    fn read_at(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> impl Future<Output = Result<Vec<u8>, torrent_stream::reader::ReadError>> + Send {
+        let start = usize::try_from(offset)
+            .unwrap_or(usize::MAX)
+            .min(self.0.len());
+        let end = start.saturating_add(len).min(self.0.len());
+        std::future::ready(Ok(self.0[start..end].to_vec()))
+    }
+}
+
+/// Read one response from a connection that stays open, using Content-Length to find its end.
+async fn read_one_response(socket: &mut TcpStream) -> (String, Vec<u8>) {
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        let byte = socket.read_u8().await.expect("head byte");
+        head.push(byte);
+    }
+    let head = String::from_utf8_lossy(&head).into_owned();
+    let len: usize = header(&head, "Content-Length")
+        .expect("length")
+        .parse()
+        .expect("number");
+    let mut body = vec![0u8; len];
+    socket.read_exact(&mut body).await.expect("body");
+    (head, body)
+}
+
+#[tokio::test]
+async fn piece_backed_grant_serves_full_and_ranged_bytes() {
+    let data: Vec<u8> = (0..300_000u32).map(|i| (i % 253) as u8).collect();
+    let server = StreamServer::start().await.expect("start");
+    let source = Arc::new(MemSource(data.clone()));
+    let url = server
+        .grant_internal_pieces("Show.S01E01.mkv", 300_000, source, "p1")
+        .expect("grant");
+    let (_, target) = token_and_target(&url);
+
+    let (head, body) = raw(server.local_addr(), &get(&target, None)).await;
+    assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
+    assert_eq!(header(&head, "Content-Type").as_deref(), Some("video/x-matroska"));
+    assert_eq!(body, data);
+
+    let req = get(&target, Some("bytes=1000-1999"));
+    let (head, body) = raw(server.local_addr(), &req).await;
+    assert!(head.starts_with("HTTP/1.1 206"), "{head}");
+    assert_eq!(
+        header(&head, "Content-Range").as_deref(),
+        Some("bytes 1000-1999/300000")
+    );
+    assert_eq!(body, data[1000..2000]);
+
+    // A small range is cut to its length even though the reader reads at least 64 KiB.
+    let req = get(&target, Some("bytes=-500"));
+    let (_, body) = raw(server.local_addr(), &req).await;
+    assert_eq!(body, data[data.len() - 500..]);
+
+    let (head, _) = raw(server.local_addr(), &get(&target, Some("bytes=300000-"))).await;
+    assert!(head.starts_with("HTTP/1.1 416"), "{head}");
+}
+
+#[tokio::test]
+async fn keep_alive_serves_two_requests_on_one_connection() {
+    let (path, data) = write_fixture("keepalive.mp4");
+    let server = StreamServer::start().await.expect("start");
+    let url = server.grant_internal(&path, "ka").expect("grant");
+    let (_, target) = token_and_target(&url);
+
+    let mut socket = TcpStream::connect(server.local_addr())
+        .await
+        .expect("connect");
+    // HTTP/1.1 defaults to keep-alive, so no Connection header is sent.
+    let first = format!(
+        "GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: bytes=0-9\r\n\r\n"
+    );
+    socket.write_all(first.as_bytes()).await.expect("write 1");
+    let (head, body) = read_one_response(&mut socket).await;
+    assert!(head.starts_with("HTTP/1.1 206"), "{head}");
+    assert_eq!(header(&head, "Connection").as_deref(), Some("keep-alive"));
+    assert_eq!(body, data[..10]);
+
+    let second = format!(
+        "GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+    );
+    socket.write_all(second.as_bytes()).await.expect("write 2");
+    let (head, body) = read_one_response(&mut socket).await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(header(&head, "Connection").as_deref(), Some("close"));
+    assert_eq!(body, data);
+
+    // The server closes after a `close` request.
+    let mut rest = Vec::new();
+    socket.read_to_end(&mut rest).await.expect("eof");
+    assert!(rest.is_empty());
 }
 
 #[tokio::test]

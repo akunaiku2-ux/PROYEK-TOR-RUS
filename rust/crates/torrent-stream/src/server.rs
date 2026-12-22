@@ -1,13 +1,17 @@
-//! Loopback HTTP server for stream tokens (BAB 10.1–10.2).
+//! Loopback HTTP server for stream tokens (BAB 10.1–10.3).
 //!
 //! Binds only to `127.0.0.1` on an OS-chosen port. Every request must carry a live token in the
-//! first path segment; anything else gets `404`. Responses follow the range rules in
-//! [`crate::range`] and send `Accept-Ranges`, `Content-Range`, `Cache-Control: no-store` and
-//! `X-Content-Type-Options: nosniff`. Each connection carries one request (`Connection: close`).
+//! first path segment; anything else gets `404`. A grant is backed either by a file on disk or by
+//! a torrent file read through a [`PieceSource`](crate::reader::PieceSource). Piece-backed bytes
+//! come from [`StreamReader`], so they are verified pieces only and a dropped connection cancels
+//! the read. Responses follow the range rules in [`crate::range`] and send `Accept-Ranges`,
+//! `Content-Range`, `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
+//! Connections are HTTP/1.1 keep-alive until the client asks for `Connection: close` or goes
+//! idle for [`IDLE_TIMEOUT`].
 
 use std::io::{self, SeekFrom};
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -18,12 +22,16 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
 use crate::range::{RangeOutcome, parse_range};
-use crate::reader::StreamLimiter;
+use crate::reader::{
+    DynPieceSource, READ_MAX_BYTES, SeekGate, SharedSource, StreamLimiter, StreamReader,
+};
 use crate::subtitles::{SubtitleFile, discover, is_subtitle, srt_to_vtt, subtitle_mime};
-use crate::token::{Kind, TokenError, TokenRegistry, clamp_external_ttl};
+use crate::token::{Backing, Kind, TokenError, TokenRegistry, clamp_external_ttl};
 
 /// Largest request head accepted.
 const MAX_HEAD_BYTES: usize = 8 * 1024;
+/// How long an idle keep-alive connection stays open.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Error)]
 pub enum ServerError {
@@ -106,6 +114,52 @@ impl StreamServer {
         Ok(self.url_for(&token, path))
     }
 
+    /// Grant an embedded player access to a torrent file read through `source` (BAB 10.3).
+    /// `total` is the file size. Returns the URL.
+    pub fn grant_internal_pieces(
+        &self,
+        file_name: &str,
+        total: u64,
+        source: Arc<dyn DynPieceSource>,
+        session_id: &str,
+    ) -> Result<String, ServerError> {
+        let backing = Backing::Pieces {
+            source: SharedSource::new(source),
+            total,
+        };
+        let token = self.lock().grant_with_backing(
+            PathBuf::from(file_name),
+            Kind::Internal {
+                session_id: session_id.to_owned(),
+            },
+            backing,
+        )?;
+        Ok(self.url_for(&token, Path::new(file_name)))
+    }
+
+    /// Grant an external player access to a torrent file read through `source`. The lifetime
+    /// rules match [`StreamServer::grant_external`]. Returns the URL.
+    pub fn grant_external_pieces(
+        &self,
+        file_name: &str,
+        total: u64,
+        source: Arc<dyn DynPieceSource>,
+        ttl_secs: Option<u64>,
+    ) -> Result<String, ServerError> {
+        let lifetime_ms = clamp_external_ttl(ttl_secs).saturating_mul(1000);
+        let expires_at_ms = now_ms().saturating_add(lifetime_ms);
+        let backing = Backing::Pieces {
+            source: SharedSource::new(source),
+            total,
+        };
+        let token = self.lock().grant_with_backing(
+            PathBuf::from(file_name),
+            Kind::External { expires_at_ms },
+            backing,
+        )?;
+        Ok(self.url_for(&token, Path::new(file_name)))
+    }
+
     /// Revoke one token now. Returns `true` if it existed.
     pub fn revoke(&self, token: &str) -> bool {
         self.lock().revoke(token)
@@ -154,27 +208,54 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Serve requests on one socket until the client closes, asks for `close`, or idles out.
 async fn serve_connection(mut socket: TcpStream, shared: Arc<Shared>) -> io::Result<()> {
-    let Some(head) = read_head(&mut socket).await? else {
-        return respond(&mut socket, 400, "Bad Request", &[]).await;
-    };
-    let mut lines = head.split("\r\n");
-    let request_line = lines.next().unwrap_or("");
+    let mut buf: Vec<u8> = Vec::with_capacity(512);
+    loop {
+        let read = read_head(&mut socket, &mut buf);
+        let head = match tokio::time::timeout(IDLE_TIMEOUT, read).await {
+            Err(_idle) => break,
+            Ok(result) => result?,
+        };
+        let head = match head {
+            HeadRead::Head(head) => head,
+            HeadRead::Closed => break,
+            HeadRead::Malformed => {
+                respond(&mut socket, 400, "Bad Request", &[], false).await?;
+                break;
+            }
+        };
+        let keep_alive = wants_keep_alive(&head);
+        handle_request(&mut socket, &shared, &head, keep_alive).await?;
+        if !keep_alive {
+            break;
+        }
+    }
+    socket.shutdown().await
+}
+
+/// Answer one request. Every branch writes a complete response, so the connection can be reused
+/// when `keep_alive` is set.
+async fn handle_request(
+    socket: &mut TcpStream,
+    shared: &Shared,
+    head: &str,
+    keep_alive: bool,
+) -> io::Result<()> {
+    let request_line = head.split("\r\n").next().unwrap_or("");
     let mut parts = request_line.split(' ');
     let method = parts.next().unwrap_or("");
     let target = parts.next().unwrap_or("");
-    let range_header = lines
-        .filter_map(|line| line.split_once(':'))
-        .find(|(name, _)| name.trim().eq_ignore_ascii_case("range"))
-        .map(|(_, value)| value.trim().to_owned());
+    let range_header = header_value(head, "range");
 
     let head_only = method == "HEAD";
     if method != "GET" && !head_only {
         return respond(
-            &mut socket,
+            socket,
             405,
             "Method Not Allowed",
             &[("Allow", "GET, HEAD".to_owned())],
+            keep_alive,
         )
         .await;
     }
@@ -186,131 +267,219 @@ async fn serve_connection(mut socket: TcpStream, shared: Arc<Shared>) -> io::Res
         .unwrap_or("");
     let granted = {
         let reg = shared.tokens.lock().unwrap_or_else(|p| p.into_inner());
-        reg.validate(token, now_ms()).map(|g| g.path.clone())
+        reg.validate(token, now_ms())
+            .map(|g| (g.path.clone(), g.backing.clone()))
     };
-    let Some(path) = granted else {
-        return respond(&mut socket, 404, "Not Found", &[]).await;
+    let Some((path, backing)) = granted else {
+        return respond(socket, 404, "Not Found", &[], keep_alive).await;
     };
-    let Ok(meta) = tokio::fs::metadata(&path).await else {
-        return respond(&mut socket, 404, "Not Found", &[]).await;
+    let (total, pieces) = match backing {
+        Backing::Disk => {
+            let Ok(meta) = tokio::fs::metadata(&path).await else {
+                return respond(socket, 404, "Not Found", &[], keep_alive).await;
+            };
+            (meta.len(), None)
+        }
+        Backing::Pieces { source, total } => (total, Some(source)),
     };
     let segments: Vec<&str> = target.trim_start_matches('/').split('/').collect();
     if segments.get(1) == Some(&"sub") {
-        return serve_subtitle(&mut socket, &path, segments.get(2).copied(), head_only).await;
+        if pieces.is_some() {
+            // Subtitle files are not read through the piece source yet.
+            return respond(socket, 404, "Not Found", &[], keep_alive).await;
+        }
+        return serve_subtitle(
+            socket,
+            &path,
+            segments.get(2).copied(),
+            head_only,
+            keep_alive,
+        )
+        .await;
     }
     // BAB 10.3: at most MAX_CONCURRENT_STREAMS media responses at a time.
     let Some(_permit) = shared.streams.try_acquire() else {
         return respond(
-            &mut socket,
+            socket,
             429,
             "Too Many Requests",
             &[("Retry-After", "5".to_owned())],
+            keep_alive,
         )
         .await;
     };
-    let total = meta.len();
-    let mime = mime_for(&path);
 
-    match parse_range(range_header.as_deref(), total) {
-        RangeOutcome::Full => {
-            send_file(
-                &mut socket,
-                &path,
-                mime,
-                Status::Ok,
-                None,
-                0,
-                total,
-                head_only,
-            )
-            .await
-        }
-        RangeOutcome::Partial { start, end } => {
-            let len = end - start + 1;
-            let content_range = format!("bytes {start}-{end}/{total}");
-            send_file(
-                &mut socket,
-                &path,
-                mime,
-                Status::Partial,
-                Some(content_range),
-                start,
-                len,
-                head_only,
-            )
-            .await
-        }
+    let outcome = parse_range(range_header.as_deref(), total);
+    let (start, len, content_range, is_partial) = match outcome {
+        RangeOutcome::Full => (0, total, None, false),
+        RangeOutcome::Partial { start, end } => (
+            start,
+            end - start + 1,
+            Some(format!("bytes {start}-{end}/{total}")),
+            true,
+        ),
         RangeOutcome::Unsatisfiable => {
-            respond(
-                &mut socket,
+            return respond(
+                socket,
                 416,
                 "Range Not Satisfiable",
                 &[("Content-Range", format!("bytes */{total}"))],
+                keep_alive,
             )
-            .await
+            .await;
         }
+    };
+    let (code, reason) = if is_partial {
+        (206, "Partial Content")
+    } else {
+        (200, "OK")
+    };
+    let mime = mime_for(&path);
+    write_head(socket, code, reason, mime, content_range, len, keep_alive).await?;
+    if head_only || len == 0 {
+        return Ok(());
+    }
+    match pieces {
+        Some(source) => send_pieces(socket, source, total, start, len).await,
+        None => send_disk(socket, &path, start, len).await,
     }
 }
 
-#[derive(Clone, Copy)]
-enum Status {
-    Ok,
-    Partial,
+enum HeadRead {
+    Head(String),
+    /// The peer closed before sending another request.
+    Closed,
+    /// The head is too large or the peer closed mid-head.
+    Malformed,
 }
 
-/// Read until the blank line that ends the request head. `None` if the head is too large or the
-/// peer closed before finishing.
-async fn read_head(socket: &mut TcpStream) -> io::Result<Option<String>> {
-    let mut buf: Vec<u8> = Vec::with_capacity(512);
+/// Read one request head. Bytes after the blank line stay in `buf` for the next request.
+async fn read_head(socket: &mut TcpStream, buf: &mut Vec<u8>) -> io::Result<HeadRead> {
     let mut chunk = [0u8; 512];
     loop {
         if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            return Ok(Some(String::from_utf8_lossy(&buf[..pos]).into_owned()));
+            let head = String::from_utf8_lossy(&buf[..pos]).into_owned();
+            buf.drain(..pos + 4);
+            return Ok(HeadRead::Head(head));
         }
         if buf.len() >= MAX_HEAD_BYTES {
-            return Ok(None);
+            return Ok(HeadRead::Malformed);
         }
         let n = socket.read(&mut chunk).await?;
         if n == 0 {
-            return Ok(None);
+            return Ok(if buf.is_empty() {
+                HeadRead::Closed
+            } else {
+                HeadRead::Malformed
+            });
         }
         buf.extend_from_slice(&chunk[..n]);
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn send_file(
+/// HTTP/1.1 keep-alive unless the client says `Connection: close`, sends a body, or uses
+/// chunked encoding. A body would otherwise be read as the next request.
+fn wants_keep_alive(head: &str) -> bool {
+    let mut lines = head.split("\r\n");
+    if !lines.next().is_some_and(|line| line.ends_with(" HTTP/1.1")) {
+        return false;
+    }
+    for line in lines {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let (name, value) = (name.trim(), value.trim());
+        if name.eq_ignore_ascii_case("connection")
+            && value
+                .split(',')
+                .any(|token| token.trim().eq_ignore_ascii_case("close"))
+        {
+            return false;
+        }
+        if name.eq_ignore_ascii_case("transfer-encoding")
+            || (name.eq_ignore_ascii_case("content-length") && value != "0")
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// The value of the first header named `name` (case-insensitive), trimmed.
+fn header_value(head: &str, name: &str) -> Option<String> {
+    head.split("\r\n")
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+        .find(|(n, _)| n.trim().eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.trim().to_owned())
+}
+
+fn connection_value(keep_alive: bool) -> &'static str {
+    if keep_alive { "keep-alive" } else { "close" }
+}
+
+async fn write_head(
     socket: &mut TcpStream,
-    path: &Path,
+    code: u16,
+    reason: &str,
     mime: &str,
-    status: Status,
     content_range: Option<String>,
-    start: u64,
     len: u64,
-    head_only: bool,
+    keep_alive: bool,
 ) -> io::Result<()> {
-    let (code, reason) = match status {
-        Status::Ok => (200, "OK"),
-        Status::Partial => (206, "Partial Content"),
-    };
     let mut head = format!(
         "HTTP/1.1 {code} {reason}\r\nAccept-Ranges: bytes\r\nContent-Type: {mime}\r\nContent-Length: {len}\r\n"
     );
     if let Some(range) = content_range {
         head.push_str(&format!("Content-Range: {range}\r\n"));
     }
-    head.push_str(
-        "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
-    );
-    socket.write_all(head.as_bytes()).await?;
-    if head_only || len == 0 {
-        return socket.shutdown().await;
-    }
+    head.push_str(&format!(
+        "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: {}\r\n\r\n",
+        connection_value(keep_alive)
+    ));
+    socket.write_all(head.as_bytes()).await
+}
+
+/// Stream `len` bytes of a file on disk from `start`.
+async fn send_disk(socket: &mut TcpStream, path: &Path, start: u64, len: u64) -> io::Result<()> {
     let mut file = tokio::fs::File::open(path).await?;
     file.seek(SeekFrom::Start(start)).await?;
     let mut limited = AsyncReadExt::take(file, len);
     tokio::io::copy(&mut limited, socket).await?;
-    socket.shutdown().await
+    Ok(())
+}
+
+/// Stream `len` bytes of a torrent file from `start`, one verified read at a time. Dropping the
+/// connection drops the reader, which cancels the read in flight (BAB 10.3).
+async fn send_pieces(
+    socket: &mut TcpStream,
+    source: SharedSource,
+    total: u64,
+    start: u64,
+    len: u64,
+) -> io::Result<()> {
+    let mut reader = StreamReader::new(Arc::new(source), total, Arc::new(SeekGate::default()));
+    reader.seek(start);
+    let mut remaining = len;
+    while remaining > 0 {
+        let want = usize::try_from(remaining)
+            .unwrap_or(READ_MAX_BYTES)
+            .min(READ_MAX_BYTES);
+        let chunk = reader
+            .read_chunk(want)
+            .await
+            .map_err(|e| io::Error::other(e.to_string()))?;
+        if chunk.is_empty() {
+            break;
+        }
+        // A read may return more than the response still needs (the 64 KiB floor), so cut it.
+        let take = chunk
+            .len()
+            .min(usize::try_from(remaining).unwrap_or(usize::MAX));
+        socket.write_all(&chunk[..take]).await?;
+        remaining -= take as u64;
+    }
+    Ok(())
 }
 
 async fn respond(
@@ -318,14 +487,17 @@ async fn respond(
     code: u16,
     reason: &str,
     extra: &[(&str, String)],
+    keep_alive: bool,
 ) -> io::Result<()> {
     let mut head = format!("HTTP/1.1 {code} {reason}\r\n");
     for (name, value) in extra {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
-    head.push_str("Content-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
-    socket.write_all(head.as_bytes()).await?;
-    socket.shutdown().await
+    head.push_str(&format!(
+        "Content-Length: 0\r\nCache-Control: no-store\r\nConnection: {}\r\n\r\n",
+        connection_value(keep_alive)
+    ));
+    socket.write_all(head.as_bytes()).await
 }
 
 /// MIME type from the file extension. Unknown types are `application/octet-stream`.
@@ -390,17 +562,18 @@ async fn serve_subtitle(
     video: &Path,
     index: Option<&str>,
     head_only: bool,
+    keep_alive: bool,
 ) -> io::Result<()> {
     let Some(index) = index.and_then(|s| s.parse::<usize>().ok()) else {
-        return respond(socket, 404, "Not Found", &[]).await;
+        return respond(socket, 404, "Not Found", &[], keep_alive).await;
     };
     let list = subtitle_list(video);
     let Some(entry) = list.get(index) else {
-        return respond(socket, 404, "Not Found", &[]).await;
+        return respond(socket, 404, "Not Found", &[], keep_alive).await;
     };
     let dir = video.parent().unwrap_or_else(|| Path::new("."));
     let Ok(raw) = tokio::fs::read(dir.join(&entry.path)).await else {
-        return respond(socket, 404, "Not Found", &[]).await;
+        return respond(socket, 404, "Not Found", &[], keep_alive).await;
     };
     let body = if entry.path.to_ascii_lowercase().ends_with(".srt") {
         srt_to_vtt(&String::from_utf8_lossy(&raw)).into_bytes()
@@ -408,13 +581,14 @@ async fn serve_subtitle(
         raw
     };
     let head = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: {}\r\n\r\n",
         subtitle_mime(&entry.path),
-        body.len()
+        body.len(),
+        connection_value(keep_alive)
     );
     socket.write_all(head.as_bytes()).await?;
     if !head_only {
         socket.write_all(&body).await?;
     }
-    socket.shutdown().await
+    Ok(())
 }

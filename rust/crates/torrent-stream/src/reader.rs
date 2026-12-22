@@ -6,6 +6,7 @@
 //! that trait, so it is tested with an in-memory source.
 
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
@@ -146,6 +147,52 @@ pub trait PieceSource: Send + Sync {
         offset: u64,
         len: usize,
     ) -> impl Future<Output = Result<Vec<u8>, ReadError>> + Send;
+}
+
+/// Object-safe form of [`PieceSource`], so the server can hold any source behind one type.
+pub trait DynPieceSource: Send + Sync {
+    fn read_at_dyn<'a>(
+        &'a self,
+        offset: u64,
+        len: usize,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, ReadError>> + Send + 'a>>;
+}
+
+impl<S: PieceSource> DynPieceSource for S {
+    fn read_at_dyn<'a>(
+        &'a self,
+        offset: u64,
+        len: usize,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, ReadError>> + Send + 'a>> {
+        Box::pin(self.read_at(offset, len))
+    }
+}
+
+/// A shared, type-erased piece source. It implements [`PieceSource`] itself, so it can back a
+/// [`StreamReader`] inside the server.
+#[derive(Clone)]
+pub struct SharedSource(Arc<dyn DynPieceSource>);
+
+impl SharedSource {
+    pub fn new(source: Arc<dyn DynPieceSource>) -> Self {
+        Self(source)
+    }
+}
+
+impl std::fmt::Debug for SharedSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SharedSource")
+    }
+}
+
+impl PieceSource for SharedSource {
+    fn read_at(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> impl Future<Output = Result<Vec<u8>, ReadError>> + Send {
+        self.0.read_at_dyn(offset, len)
+    }
 }
 
 /// A seekable reader over one file.

@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use subtle::ConstantTimeEq;
 use thiserror::Error;
 
+use crate::reader::SharedSource;
+
 /// Raw token length in bytes before hex encoding.
 pub const TOKEN_BYTES: usize = 16;
 /// External grants: default lifetime, 6 hours.
@@ -63,12 +65,23 @@ pub enum Kind {
     External { expires_at_ms: u64 },
 }
 
-/// A token that grants read access to one local file.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Where the bytes of a granted file come from.
+#[derive(Debug, Clone)]
+pub enum Backing {
+    /// A file on disk at `Grant::path`.
+    Disk,
+    /// A torrent file read through a piece source. `total` is its size in bytes.
+    Pieces { source: SharedSource, total: u64 },
+}
+
+/// A token that grants read access to one file.
+#[derive(Debug, Clone)]
 pub struct Grant {
     pub token: String,
+    /// The file path for `Backing::Disk`, or the file name shown in the URL for pieces.
     pub path: PathBuf,
     pub kind: Kind,
+    pub backing: Backing,
 }
 
 /// The set of live grants. Not thread-safe by itself; the server wraps it in a mutex.
@@ -78,13 +91,24 @@ pub struct TokenRegistry {
 }
 
 impl TokenRegistry {
-    /// Issue a new grant and return its token.
+    /// Issue a new grant for a file on disk and return its token.
     pub fn grant(&mut self, path: PathBuf, kind: Kind) -> Result<String, TokenError> {
+        self.grant_with_backing(path, kind, Backing::Disk)
+    }
+
+    /// Issue a new grant with any backing and return its token.
+    pub fn grant_with_backing(
+        &mut self,
+        path: PathBuf,
+        kind: Kind,
+        backing: Backing,
+    ) -> Result<String, TokenError> {
         let token = new_token()?;
         self.grants.push(Grant {
             token: token.clone(),
             path,
             kind,
+            backing,
         });
         Ok(token)
     }

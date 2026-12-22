@@ -6,9 +6,9 @@
 //! * [`subtitles`] and [`cache_policy`]: pure decision logic.
 //!
 //! * [`reader`]: warm-up ranges, the four-stream cap, cancel-on-seek, and [`reader::PieceSource`].
-//!
-//! The engine adapter that implements `PieceSource` over a live `ManagedTorrent` is not written
-//! yet. Until it is, the reader runs only against an in-memory source in tests.
+//!   The adapter that implements `PieceSource` over a live `ManagedTorrent` is in `torrent-engine`
+//!   (`Engine::open_file_source`). The server serves piece-backed grants through
+//!   [`StreamServer::grant_internal_pieces`].
 
 pub mod cache_policy;
 pub mod range;
