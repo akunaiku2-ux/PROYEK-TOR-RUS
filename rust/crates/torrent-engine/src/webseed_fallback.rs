@@ -231,9 +231,9 @@ mod tests {
         let l = layout(250, 100, &[(0, 100), (100, 150)]);
         assert!(piece_wanted(&l, 0, &[1, 0]));
         assert!(!piece_wanted(&l, 0, &[0, 1]));
-        // Piece 1 spans both files.
+        // Piece 1 lies in the second file only.
         assert!(piece_wanted(&l, 1, &[0, 1]));
-        assert!(piece_wanted(&l, 1, &[1, 0]));
+        assert!(!piece_wanted(&l, 1, &[1, 0]));
         assert!(!piece_wanted(&l, 2, &[1, 0]));
     }
 
