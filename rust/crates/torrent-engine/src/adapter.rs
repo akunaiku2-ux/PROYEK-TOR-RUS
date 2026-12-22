@@ -81,6 +81,8 @@ pub struct Engine {
     registry: Registry,
     handles: Mutex<HashMap<String, Arc<ManagedTorrent>>>,
     sources: Mutex<HashMap<String, AddSource>>,
+    /// Hashes with a running fallback web seed task (one per torrent).
+    fallbacks: Arc<Mutex<HashSet<String>>>,
     events: broadcast::Sender<EngineEvent>,
     next_id: AtomicU64,
 }
@@ -91,9 +93,10 @@ impl Engine {
             fastresume: true,
             ..Default::default()
         };
-        // ADR-0006: only web seeds that pass our static guard may be used.
+        // ADR-0006 / ADR-0002 revision: the fork fetches web seeds natively only from public IP
+        // literals. Hostnames go through torrent-webseed, which pins the addresses it checked.
         let web_seed_guard: Arc<dyn Fn(&url::Url) -> bool + Send + Sync> =
-            Arc::new(|url: &url::Url| torrent_webseed::ssrf_guard::url_passes_static_checks(url));
+            Arc::new(|url: &url::Url| torrent_webseed::ssrf_guard::native_web_seed_allowed(url));
         opts.web_seed_filter = Some(web_seed_guard);
         if !cfg.dht {
             opts.dht = None;
@@ -121,6 +124,7 @@ impl Engine {
             registry: Registry::new(),
             handles: Mutex::new(HashMap::new()),
             sources: Mutex::new(HashMap::new()),
+            fallbacks: Arc::new(Mutex::new(HashSet::new())),
             events,
             next_id: AtomicU64::new(1),
         })
@@ -469,6 +473,70 @@ impl Engine {
         Ok(TorrentFileSource {
             stream: AsyncMutex::new(stream),
         })
+    }
+}
+
+impl Engine {
+    /// Write a piece that the caller fetched and verified (torrent-webseed fallback, ADR-0006).
+    /// The engine refuses a piece that is complete or in flight.
+    pub async fn store_verified_piece(&self, hash: &str, index: u32, bytes: &[u8]) -> Result<()> {
+        let handle = self.handle(hash)?;
+        let live = handle
+            .live()
+            .ok_or_else(|| EngineError::NotResolved(hash.to_owned()))?;
+        live.store_verified_piece(index, bytes)
+            .await
+            .map_err(|e| EngineError::Engine(e.to_string()))
+    }
+
+    /// Start the fallback web seed fetcher for a torrent (ADR-0006 rule 2). `bases` are the web
+    /// seed URLs (`http`/`https` only). Hostnames are allowed here, because `fetch_piece` checks
+    /// and pins their addresses. Only one fetcher runs per torrent. Torrents with padding files
+    /// are refused for now.
+    pub fn start_webseed_fallback(
+        &self,
+        hash: &str,
+        bases: Vec<String>,
+        proxy: Option<torrent_http::Proxy>,
+    ) -> Result<()> {
+        let handle = self.handle(hash)?;
+        let mut urls = Vec::with_capacity(bases.len());
+        for raw in &bases {
+            let url = url::Url::parse(raw).map_err(|e| EngineError::Engine(e.to_string()))?;
+            if !matches!(url.scheme(), "http" | "https") {
+                return Err(EngineError::Engine(format!(
+                    "web seed {raw} is not http(s)"
+                )));
+            }
+            urls.push(url);
+        }
+        if urls.is_empty() {
+            return Err(EngineError::Engine("no web seed URLs given".to_owned()));
+        }
+        let has_padding = handle
+            .with_metadata(|m| m.file_infos.iter().any(|f| f.attrs.padding))
+            .map_err(|e| EngineError::Engine(e.to_string()))?;
+        if has_padding {
+            return Err(EngineError::Engine(
+                "web seed fallback does not support torrents with padding files yet".to_owned(),
+            ));
+        }
+        {
+            let mut running = self.fallbacks.lock().map_err(|_| poisoned())?;
+            if !running.insert(hash.to_owned()) {
+                return Ok(());
+            }
+        }
+        let fallbacks = Arc::clone(&self.fallbacks);
+        let session = Arc::clone(&self.session);
+        let key = hash.to_owned();
+        tokio::spawn(async move {
+            crate::webseed_fallback::run(session, handle, urls, proxy).await;
+            if let Ok(mut running) = fallbacks.lock() {
+                running.remove(&key);
+            }
+        });
+        Ok(())
     }
 }
 

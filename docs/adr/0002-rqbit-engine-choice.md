@@ -102,3 +102,11 @@ native web seeds. Proxy support (SOCKS5 and HTTP) for web seeds was also chosen 
   `store_verified_piece` and the web seed client in the fork pins addresses. This patch does not
   add pinning yet.
 
+### Final state (M2 completion)
+- The fork's native web seed path is limited to public IP literals (`native_web_seed_allowed`).
+  Hostnames are served only by the torrent-engine fallback, which pins the addresses it checked.
+  This closes the DNS rebinding gap in ADR-0006 without changing the fork's HTTP client, so the
+  "patch the fork's HTTP client" option is not needed for DNS.
+- The fork patch still provides `store_verified_piece` and `reserve_specific` (rust/patches/0001).
+- The proxy for web seeds is passed to `start_webseed_fallback` per torrent.
+

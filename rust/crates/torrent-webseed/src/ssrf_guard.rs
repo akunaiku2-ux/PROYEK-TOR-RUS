@@ -237,6 +237,35 @@ pub fn url_passes_static_checks(url: &Url) -> bool {
     }
 }
 
+/// Whether the rqbit fork may fetch a web seed natively (ADR-0002 revision, ADR-0006).
+///
+/// The fork resolves hostnames itself and cannot pin the addresses it checked, so a public name
+/// could later resolve to a private address (DNS rebinding). The native path therefore accepts
+/// only public IP literals, and so only redirects to IP literals. Hostnames are fetched by
+/// `fetch_piece`, which pins the addresses it validated.
+pub fn native_web_seed_allowed(url: &Url) -> bool {
+    url_passes_static_checks(url) && matches!(url.host(), Some(Host::Ipv4(_)) | Some(Host::Ipv6(_)))
+}
+
+#[cfg(test)]
+mod native_policy_tests {
+    use super::*;
+
+    fn allowed(raw: &str) -> bool {
+        native_web_seed_allowed(&Url::parse(raw).expect("url"))
+    }
+
+    #[test]
+    fn only_public_ip_literals_go_native() {
+        assert!(allowed("https://93.184.216.34/file.iso"));
+        assert!(allowed("http://[2606:2800:220:1::1]/f"));
+        assert!(!allowed("https://mirror.example.org/file.iso"));
+        assert!(!allowed("https://127.0.0.1/f"));
+        assert!(!allowed("https://169.254.169.254/latest"));
+        assert!(!allowed("ftp://93.184.216.34/f"));
+    }
+}
+
 #[cfg(test)]
 mod static_check_tests {
     use super::*;

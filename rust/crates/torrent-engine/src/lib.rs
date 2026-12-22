@@ -15,6 +15,7 @@ pub mod policy;
 pub mod registry;
 pub mod sanitize;
 pub mod supervisor;
+pub mod webseed_fallback;
 
 /// The exact `anefzaoui/rqbit` commit this crate is built against. Must match ADR-0002 and
 /// `Cargo.toml`.
