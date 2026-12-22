@@ -114,7 +114,7 @@ async fn warm_up_restores_priorities_and_quota_evicts_the_idle_file() {
     {
         let source = engine.open_file_source(&hash, 0).await.expect("source");
         let during = engine.file_priorities(&hash).expect("priorities");
-        assert!(during[0] > before[0], "warm-up raises the streamed file");
+        assert!(during[0] > 1, "warm-up raises the streamed file above the default");
         assert!(engine.is_sequential(&hash).expect("order"));
         drop(source);
     }

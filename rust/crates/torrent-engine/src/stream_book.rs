@@ -100,6 +100,11 @@ impl StreamBook {
             first_and_last_first: true,
         });
         let mut levels = handle.file_priorities();
+        if levels.is_empty() {
+            // No levels set yet: every file has the default level, one per file.
+            let files = handle.with_metadata(|m| m.file_infos.len()).unwrap_or(0);
+            levels = vec![1; files];
+        }
         let top = levels.iter().copied().max().unwrap_or(1).max(1);
         if let Some(level) = levels.get_mut(file_index) {
             *level = top.saturating_add(1);
