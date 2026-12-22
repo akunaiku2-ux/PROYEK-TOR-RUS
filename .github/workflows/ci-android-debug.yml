@@ -57,13 +57,13 @@ jobs:
           echo "sdkmanager: $MANAGER"
           yes | "$MANAGER" --licenses > /dev/null 2>&1 || true
           set +e
-          "$MANAGER" "platforms;android-37" "build-tools;37.0.0" > /tmp/sdk.log 2>&1
+          "$MANAGER" "platforms;android-37.2" "build-tools;37.0.0" > /tmp/sdk.log 2>&1
           set -e
-          if [ ! -d "$SDK/platforms/android-37" ]; then
+          if [ ! -d "$SDK/platforms/android-37.2" ]; then
             echo "::error::sdkmanager failed; fetching platform package directly from repository2-3.xml"
-            python3 .github/scripts/fetch_android_platform.py 37 "$SDK"
+            python3 .github/scripts/fetch_android_platform.py 37.2 "$SDK"
           fi
-          if [ ! -d "$SDK/platforms/android-37" ]; then
+          if [ ! -d "$SDK/platforms/android-37.2" ]; then
             echo "::error::android-37 platform missing after install; sdk.log follows"
             echo "::error::SDKLOG $(tail -c 2500 /tmp/sdk.log | tr '\n' '~')"
             echo "::error::SDKLOG2 $(tail -c 1500 /tmp/sdk2.log 2>/dev/null | tr '\n' '~')"

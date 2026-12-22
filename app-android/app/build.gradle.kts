@@ -21,6 +21,7 @@ val keystoreProps = Properties().apply {
 android {
     namespace = "id.alirin.torrent"
     compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "id.alirin.torrent"
