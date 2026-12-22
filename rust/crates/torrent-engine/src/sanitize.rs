@@ -13,8 +13,8 @@ const WINDOWS_RESERVED: &[&str] = &[
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
-/// Maximum bytes per path component (common filesystem limit).
-const MAX_COMPONENT_BYTES: usize = 255;
+/// Maximum UTF-8 bytes per path component. BAB 16 requires segments over 240 bytes to be rejected.
+const MAX_COMPONENT_BYTES: usize = 240;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SanitizeError {
@@ -34,6 +34,8 @@ pub enum SanitizeError {
     TooLong(usize),
     #[error("path has no usable components")]
     NoComponents,
+    #[error("path crosses a symbolic link at {0}")]
+    SymlinkEscape(String),
 }
 
 /// Validate a torrent-supplied relative path and return a clean relative `PathBuf`.
@@ -105,6 +107,25 @@ pub fn join_under(base: &Path, relative: &Path) -> Result<PathBuf, SanitizeError
         return Err(SanitizeError::ParentDir);
     }
     Ok(joined)
+}
+
+/// Walk `relative` under `base` and refuse any existing component that is a symbolic link.
+/// A link inside the save directory can point anywhere, so a lexical check alone is not enough.
+/// Components that do not exist yet are accepted; they cannot be links.
+pub fn resolve_under(base: &Path, relative: &Path) -> Result<PathBuf, SanitizeError> {
+    let mut cur = base.to_path_buf();
+    for part in relative.components() {
+        let Component::Normal(name) = part else {
+            return Err(SanitizeError::ParentDir);
+        };
+        cur.push(name);
+        if let Ok(meta) = std::fs::symlink_metadata(&cur)
+            && meta.file_type().is_symlink()
+        {
+            return Err(SanitizeError::SymlinkEscape(cur.display().to_string()));
+        }
+    }
+    Ok(cur)
 }
 
 #[cfg(test)]
@@ -200,5 +221,50 @@ mod tests {
         let rel = sanitize_torrent_relative_path("movie/part1.mkv").unwrap();
         let full = join_under(base, &rel).unwrap();
         assert!(full.starts_with(base));
+    }
+
+    #[test]
+    fn segment_of_240_bytes_is_accepted_and_241_is_rejected() {
+        let ok = "a".repeat(240);
+        assert!(sanitize_torrent_relative_path(&ok).is_ok());
+        let too_long = "a".repeat(241);
+        assert!(matches!(sanitize_torrent_relative_path(&too_long), Err(SanitizeError::TooLong(241))));
+        // Multi-byte characters count bytes, not characters: 121 x 'é' (2 bytes each) = 242 bytes.
+        let multibyte = "é".repeat(121);
+        assert!(matches!(sanitize_torrent_relative_path(&multibyte), Err(SanitizeError::TooLong(242))));
+    }
+
+    #[test]
+    fn trailing_dot_and_space_are_stripped() {
+        assert_eq!(sanitize_torrent_relative_path("file. ").unwrap(), PathBuf::from("file"));
+    }
+
+    #[test]
+    fn windows_reserved_with_extension_is_rejected() {
+        assert!(matches!(sanitize_torrent_relative_path("nul.mp4"), Err(SanitizeError::WindowsReserved(_))));
+        assert!(matches!(sanitize_torrent_relative_path("COM1.mkv"), Err(SanitizeError::WindowsReserved(_))));
+    }
+
+    #[test]
+    fn resolve_under_accepts_plain_paths() {
+        let base = std::env::temp_dir().join(format!("alirin-resolve-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("dir")).unwrap();
+        let got = resolve_under(&base, Path::new("dir/file.bin")).unwrap();
+        assert_eq!(got, base.join("dir").join("file.bin"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_escape_is_refused() {
+        let root = std::env::temp_dir().join(format!("alirin-symlink-{}", std::process::id()));
+        let base = root.join("save");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, base.join("link")).unwrap();
+        let err = resolve_under(&base, Path::new("link/loot.bin")).unwrap_err();
+        assert!(matches!(err, SanitizeError::SymlinkEscape(_)));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

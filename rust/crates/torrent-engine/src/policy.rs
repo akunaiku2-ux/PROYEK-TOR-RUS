@@ -5,6 +5,8 @@ use std::collections::HashSet;
 
 use thiserror::Error;
 
+use crate::events::SeedStopReason;
+
 /// Per-torrent or global MSE/PE mode as stored in the ledger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MseMode {
@@ -77,6 +79,47 @@ pub fn share_limit_reached(
         .is_some_and(|r| downloaded > 0 && (uploaded as f64) / (downloaded as f64) >= r);
     let time_hit = limits.seed_time_secs.is_some_and(|t| seeding_secs >= t);
     ratio_hit || time_hit
+}
+
+/// Engine priority level for each file. Skipped files get 0 and are also left out of the wanted set
+/// (see [`wanted_files`]). A higher level is downloaded first.
+pub fn file_levels(priorities: &[FilePriority]) -> Vec<u8> {
+    priorities
+        .iter()
+        .map(|p| match p {
+            FilePriority::Skip => 0,
+            FilePriority::Normal => 1,
+            FilePriority::High => 2,
+        })
+        .collect()
+}
+
+/// Why a finished torrent should stop seeding, if it should. `downloaded` is the torrent's total
+/// size: a completed torrent has downloaded all of it, so the ratio is uploaded / total.
+pub fn seeding_stop_reason(
+    finished: bool,
+    no_seed: bool,
+    limits: ShareLimits,
+    uploaded: u64,
+    downloaded: u64,
+    seeding_secs: i64,
+) -> Option<SeedStopReason> {
+    if !finished {
+        return None;
+    }
+    if no_seed {
+        return Some(SeedStopReason::NoSeed);
+    }
+    if limits
+        .ratio
+        .is_some_and(|r| downloaded > 0 && (uploaded as f64) / (downloaded as f64) >= r)
+    {
+        return Some(SeedStopReason::RatioLimit);
+    }
+    if limits.seed_time_secs.is_some_and(|t| seeding_secs >= t) {
+        return Some(SeedStopReason::SeedTimeLimit);
+    }
+    None
 }
 
 /// Private torrents (BEP 27) must not use DHT, PEX or LSD, and must not gain external trackers.
@@ -176,5 +219,34 @@ mod tests {
         assert!(!tracker_edit_allowed(true, false));
         assert!(tracker_edit_allowed(true, true));
         assert!(tracker_edit_allowed(false, false));
+    }
+
+    #[test]
+    fn file_levels_skip_is_zero_and_high_is_top() {
+        assert_eq!(
+            file_levels(&[FilePriority::Skip, FilePriority::Normal, FilePriority::High]),
+            vec![0, 1, 2]
+        );
+    }
+
+    #[test]
+    fn seeding_stops_on_no_seed_ratio_and_time() {
+        let none = ShareLimits { ratio: None, seed_time_secs: None };
+        assert_eq!(seeding_stop_reason(false, true, none, 0, 10, 0), None);
+        assert_eq!(
+            seeding_stop_reason(true, true, none, 0, 10, 0),
+            Some(SeedStopReason::NoSeed)
+        );
+        let ratio = ShareLimits { ratio: Some(1.0), seed_time_secs: None };
+        assert_eq!(seeding_stop_reason(true, false, ratio, 9, 10, 0), None);
+        assert_eq!(
+            seeding_stop_reason(true, false, ratio, 10, 10, 0),
+            Some(SeedStopReason::RatioLimit)
+        );
+        let time = ShareLimits { ratio: None, seed_time_secs: Some(60) };
+        assert_eq!(
+            seeding_stop_reason(true, false, time, 0, 10, 60),
+            Some(SeedStopReason::SeedTimeLimit)
+        );
     }
 }

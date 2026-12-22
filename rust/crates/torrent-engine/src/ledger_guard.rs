@@ -5,6 +5,8 @@
 
 use std::time::Duration;
 
+use crate::events::RecoveryReason;
+
 /// Interval of the background checkpoint loop (bug #735).
 pub const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(10);
 /// Watchdog cadence after unpause (bug #773).
@@ -82,6 +84,39 @@ pub fn watchdog_should_recover(s: WatchdogSample) -> bool {
     }
     let near_done = s.remaining_pieces <= 4 || s.hinted_piece_still_missing;
     near_done && s.since_last_progress >= STUCK_AFTER
+}
+
+/// Tracks byte progress over time for the stuck-piece watchdog.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct StallTracker {
+    last_bytes: Option<u64>,
+    last_progress_at: Duration,
+}
+
+impl StallTracker {
+    /// Record a sample taken `since_unpause` after resume. Returns the bytes gained since the
+    /// previous sample and how long progress has been flat.
+    pub fn observe(&mut self, since_unpause: Duration, bytes: u64) -> (u64, Duration) {
+        let gained = bytes.saturating_sub(self.last_bytes.unwrap_or(bytes));
+        if gained > 0 || self.last_bytes.is_none() {
+            self.last_progress_at = since_unpause;
+        }
+        self.last_bytes = Some(bytes);
+        (gained, since_unpause.saturating_sub(self.last_progress_at))
+    }
+}
+
+/// One watchdog decision: recover when the sample says so and the hourly budget allows it.
+pub fn watchdog_step(
+    budget: &mut RecoveryBudget,
+    now_ms: u64,
+    sample: WatchdogSample,
+) -> Option<RecoveryReason> {
+    if watchdog_should_recover(sample) && budget.try_consume(now_ms) {
+        Some(RecoveryReason::StuckNearDone)
+    } else {
+        None
+    }
 }
 
 /// Rate limiter for automatic recoveries: at most [`MAX_RECOVERIES_PER_HOUR`] in any hour.
@@ -194,5 +229,58 @@ mod tests {
         assert!(!b.try_consume(2_000));
         // After an hour the first slot frees up.
         assert!(b.try_consume(3_600_001));
+    }
+
+    fn stuck_sample(since: u64, stalled: u64) -> WatchdogSample {
+        WatchdogSample {
+            since_unpause: Duration::from_secs(since),
+            remaining_pieces: 1,
+            connected_unchoked_peers: 2,
+            verified_bytes_delta: 0,
+            since_last_progress: Duration::from_secs(stalled),
+            hinted_piece_still_missing: true,
+        }
+    }
+
+    /// Bug #773 regression: a near-done torrent with live peers whose in-flight piece stops
+    /// progressing after resume. Each resume is sampled every 15 s for its 90 s window. Within one
+    /// hour the watchdog may recover twice; the third stall is refused by the budget.
+    #[test]
+    fn bug_773_stuck_piece_triggers_at_most_twice_per_hour() {
+        let mut budget = RecoveryBudget::default();
+        let mut fired = Vec::new();
+        for (window, start_ms) in [0u64, 1_000_000, 2_000_000].into_iter().enumerate() {
+            // A fresh resume: no history, and the piece never moves.
+            let mut tracker = StallTracker::default();
+            for step in 0..=6u64 {
+                let since = Duration::from_secs(step * 15);
+                let (gained, stalled) = tracker.observe(since, 1_000);
+                let sample = WatchdogSample {
+                    verified_bytes_delta: gained,
+                    since_last_progress: stalled,
+                    ..stuck_sample(since.as_secs(), stalled.as_secs())
+                };
+                if watchdog_step(&mut budget, start_ms + step * 15_000, sample).is_some() {
+                    fired.push((window, since.as_secs()));
+                    break;
+                }
+            }
+        }
+        assert_eq!(fired, vec![(0, 45), (1, 45)]);
+    }
+
+    #[test]
+    fn stall_tracker_resets_on_any_gain() {
+        let mut t = StallTracker::default();
+        assert_eq!(t.observe(Duration::from_secs(0), 10), (0, Duration::ZERO));
+        assert_eq!(t.observe(Duration::from_secs(15), 10), (0, Duration::from_secs(15)));
+        assert_eq!(t.observe(Duration::from_secs(30), 11), (1, Duration::ZERO));
+    }
+
+    /// Bug #735 regression: the ledger has 80/100 pieces, the engine restored 72/100.
+    #[test]
+    fn bug_735_ledger_ahead_of_engine_requires_verification() {
+        assert_eq!(startup_decision(80, 72, false), StartupAction::VerifyCachedPieces);
+        assert_eq!(startup_decision(72, 72, false), StartupAction::Trust);
     }
 }
