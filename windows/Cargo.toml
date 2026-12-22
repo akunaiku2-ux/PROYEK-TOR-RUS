@@ -1,0 +1,65 @@
+[package]
+name = "alirin"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "Apache-2.0"
+description = "Alirin — native torrent, magnet & streaming client (Windows 100% Pure Rust portable)"
+default-run = "Alirin"
+
+# IMPORTANT: windows/ is an independent Cargo workspace (empty [workspace]) so its Cargo.lock
+# stays fully separated from rust/Cargo.lock (ADR-0004, UI-HC-03).
+[workspace]
+
+[[bin]]
+name = "Alirin"
+path = "src/main.rs"
+
+[dependencies]
+# Engine core from AGENT-CORE, consumed in-process (NO UniFFI / NO JNI on Windows).
+# This is the ONLY rust/ dependency; it transitively pulls torrent-engine -> librqbit.
+torrent-core = { path = "../rust/crates/torrent-core" }
+
+# GUI — Pure Rust (ADR-0100). Default features (incl. the wgpu renderer) are kept so that
+# `iced::Renderer` is defined; we add the extras the design system needs.
+iced = { version = "0.14", features = ["tokio", "canvas", "advanced", "svg", "image", "lazy"] }
+
+# Async & utilities
+tokio = { version = "1.44", features = ["rt-multi-thread", "sync", "time", "macros"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Native OS dialogs / clipboard / launch (non-blocking)
+rfd = "0.15"
+arboard = "3.4"
+open = "5.3"
+directories = "6.0"
+
+# Native Windows integration (tray, single-instance mutex, disk space)
+tray-icon = "0.20"
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+    "Win32_Storage_FileSystem",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# ADR-0101: v1.0.0 uses the Zero-Bloat External Player launcher (Option A) — no bundled codec DLL.
+# If embedded libmpv2 is adopted later, enable this optional dep and add the DLL + NOTICE entries.
+# libmpv2 = { version = "5.0.3", optional = true }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.dev.package.sha1]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+opt-level = "s"
