@@ -3353,7 +3353,10 @@ name = "torrent-engine"
 version = "0.1.0"
 dependencies = [
  "librqbit",
+ "sha2",
  "thiserror 2.0.21",
+ "tokio",
+ "torrent-db",
 ]
 
 [[package]]
