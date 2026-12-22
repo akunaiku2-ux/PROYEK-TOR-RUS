@@ -98,6 +98,9 @@ pub async fn download(
     let url = parse_http_url(raw_url)?;
     let info = probe_with(&url, &opts.net).await?;
     tokio::fs::create_dir_all(dest_dir).await?;
+    if let Some(total) = info.total {
+        crate::disk::ensure_space(dest_dir, total)?;
+    }
     let part = dest_dir.join(format!("{}.part", info.file_name));
     let ctx = Arc::new(Ctx {
         net: opts.net.clone(),

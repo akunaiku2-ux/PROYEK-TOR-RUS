@@ -24,6 +24,8 @@ pub enum HttpError {
     Tls(String),
     #[error("SHA-256 mismatch: expected {expected}, got {actual}")]
     ShaMismatch { expected: String, actual: String },
+    #[error("not enough disk space: need {needed} bytes, {free} available")]
+    InsufficientDiskSpace { needed: u64, free: u64 },
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 }

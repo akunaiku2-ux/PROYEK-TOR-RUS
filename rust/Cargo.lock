@@ -3415,6 +3415,7 @@ dependencies = [
 name = "torrent-http"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "percent-encoding",
  "rcgen",
  "rustls",

@@ -8,6 +8,7 @@
 //! * [`client`] and [`download`]: HTTP/1.1 over [`transport`]; `If-Range` on segment requests.
 
 pub mod client;
+pub mod disk;
 pub mod disposition;
 pub mod download;
 pub mod error;
