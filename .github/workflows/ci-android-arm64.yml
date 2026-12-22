@@ -35,12 +35,33 @@ jobs:
           java-version: "17"
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        # android-actions/setup-android@v3 is broken on 2026 runner images (Node 24);
+        # use the preinstalled SDK + direct platform fetch recipe instead.
+        run: |
+          SDK="$ANDROID_SDK_ROOT"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$MANAGER" ]; then echo "cmdline-tools missing"; ls "$SDK"; exit 1; fi
+          yes | "$MANAGER" --licenses > /dev/null 2>&1 || true
+          python3 .github/scripts/fetch_android_platform.py 37.2 "$SDK"
+          "$MANAGER" "build-tools;37.0.0" > /tmp/sdk-extra.log 2>&1 || true
+          ls "$SDK/platforms"
 
       - name: Install Android NDK LTS
         run: |
-          sdkmanager "ndk;27.2.12479018"
-          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          MANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$MANAGER" "ndk;27.2.12479018" > /tmp/ndk.log 2>&1; then
+            echo "sdkmanager failed to fetch NDK; falling back to a preinstalled NDK"
+          fi
+          if [ -d "$ANDROID_SDK_ROOT/ndk/27.2.12479018" ]; then
+            NDK="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          else
+            NDK=$(ls -d "$ANDROID_SDK_ROOT"/ndk/* 2>/dev/null | sort -V | tail -1)
+          fi
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then echo "no NDK available"; ls "$ANDROID_SDK_ROOT"; exit 1; fi
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "using NDK at $NDK"
 
       - name: Install Rust toolchain + aarch64-linux-android
         uses: dtolnay/rust-toolchain@master
@@ -68,10 +89,19 @@ jobs:
         env:
           RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
         run: |
+          set -o pipefail
           mkdir -p app-android/app/src/main/jniLibs
+          cd rust
           cargo ndk -t arm64-v8a --platform 26 \
-            -o app-android/app/src/main/jniLibs \
-            build --manifest-path rust/Cargo.toml --release -p torrent-ffi --locked
+            -o "$GITHUB_WORKSPACE/app-android/app/src/main/jniLibs" \
+            build --release -p torrent-ffi --locked 2>&1 | tee /tmp/ndk-build.log
+
+      - name: Annotate ndk build log
+        if: failure()
+        run: |
+          grep -E "^error|error\[|error:|cannot find|not found|failed" /tmp/ndk-build.log 2>/dev/null | sort -u | head -10 | while IFS= read -r l; do
+            echo "::error::NDK $(echo "$l" | head -c 300)"
+          done
 
       - name: Verify 16 KB ELF LOAD alignment & required symbols
         run: |
@@ -95,12 +125,21 @@ jobs:
 
       - name: Generate Kotlin UniFFI bindings (uniffi 0.32.2 local crate)
         run: |
+          set -o pipefail
           mkdir -p app-android/app/src/main/java
-          cargo run --manifest-path rust/Cargo.toml -p uniffi-bindgen -- \
-            generate --library app-android/app/src/main/jniLibs/arm64-v8a/libtorrent_ffi.so \
+          cd rust
+          cargo run -p uniffi-bindgen -- \
+            generate --library "$GITHUB_WORKSPACE/app-android/app/src/main/jniLibs/arm64-v8a/libtorrent_ffi.so" \
             --language kotlin \
-            --out-dir app-android/app/src/main/java
-          find app-android/app/src/main/java -name "*.kt" | head -n 20
+            --out-dir "$GITHUB_WORKSPACE/app-android/app/src/main/java" 2>&1 | tee /tmp/bindgen.log
+          find "$GITHUB_WORKSPACE/app-android/app/src/main/java" -name "*.kt" | head -n 20
+
+      - name: Annotate bindgen log
+        if: failure()
+        run: |
+          grep -Ei "error|panic|failed|not found|no uniffi" /tmp/bindgen.log 2>/dev/null | sort -u | head -10 | while IFS= read -r l; do
+            echo "::error::BIND $(echo "$l" | head -c 300)"
+          done
 
       - name: Verify no banned Material 2 imports or global cleartext HTTP
         run: |

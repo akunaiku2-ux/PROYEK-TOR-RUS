@@ -1,0 +1,279 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Alirin</string>
+    <string name="tagline">Torrents, magnets &amp; streaming — light, honest, open-source</string>
+
+    <!-- Onboarding -->
+    <string name="onb_step1_title">Fast, light, yours</string>
+    <string name="onb_step1_body">Stream torrents while they download, or keep them offline. No ads, no tracking, 100% open-source.</string>
+    <string name="onb_step2_title">Pick your default mode</string>
+    <string name="onb_step2_body">Stream Only clears its cache automatically. Download &amp; Keep saves files offline.</string>
+    <string name="onb_mode_stream">Stream Only — auto-clear cache</string>
+    <string name="onb_mode_download">Download &amp; Keep — offline</string>
+    <string name="onb_cache_quota">Cache quota</string>
+    <string name="onb_save_folder">Save folder</string>
+    <string name="onb_step3_title">A few permissions</string>
+    <string name="onb_step3_body">Notifications keep you posted. All Files Access picks save folders. Unrestricted battery keeps transfers alive.</string>
+    <string name="onb_grant_now">Grant now</string>
+    <string name="onb_skip">Skip for now</string>
+    <string name="onb_next">Next</string>
+    <string name="onb_back">Back</string>
+    <string name="onb_done">Start using Alirin</string>
+
+    <!-- Home -->
+    <string name="home_search_hint">Search torrents or paste magnet…</string>
+    <string name="home_empty_title">Nothing here yet</string>
+    <string name="home_empty_body">Add a magnet link or open a .torrent file to get started.</string>
+    <string name="home_paste_magnet">Paste magnet</string>
+    <string name="home_open_torrent">Open .torrent</string>
+    <string name="filter_all">All</string>
+    <string name="filter_downloading">Downloading</string>
+    <string name="filter_streaming">Streaming</string>
+    <string name="filter_seeding">Seeding</string>
+    <string name="filter_paused">Paused</string>
+    <string name="filter_http">HTTP</string>
+    <string name="state_queued">Queued</string>
+    <string name="state_checking">Checking</string>
+    <string name="state_downloading">Downloading</string>
+    <string name="state_streaming">Streaming</string>
+    <string name="state_seeding">Seeding</string>
+    <string name="state_paused">Paused</string>
+    <string name="state_error">Error</string>
+    <string name="badge_stream">Stream</string>
+    <string name="badge_dl">DL</string>
+    <string name="badge_http">HTTP</string>
+    <string name="ready_to_watch">Ready to watch</string>
+    <string name="status_peers">%1$d peers</string>
+    <string name="status_ratio">Ratio %1$s</string>
+    <string name="eta_label">ETA %1$s</string>
+    <string name="clipboard_magnet_detected">Magnet link detected in clipboard — Add?</string>
+    <string name="clipboard_add">Add</string>
+    <string name="sort_label">Sort</string>
+    <string name="net_wifi">Wi-Fi</string>
+    <string name="net_cellular">Cellular</string>
+    <string name="net_offline">Offline</string>
+    <string name="no_peers_banner">No peers right now — this will pick up when sources appear.</string>
+    <string name="offline_banner">You are offline. Active transfers are paused until the network returns.</string>
+    <string name="wifi_only_banner">Wi-Fi only mode is on — cellular data is not used.</string>
+    <string name="action_play">Play</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_open">Open</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_recheck">Recheck</string>
+    <string name="action_more">More</string>
+    <string name="action_add">Add</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_ok">OK</string>
+    <string name="action_save">Save</string>
+    <string name="action_close">Close</string>
+    <string name="action_confirm">Confirm</string>
+
+    <!-- Add sheet -->
+    <string name="add_title">Add download</string>
+    <string name="tab_magnet">Magnet</string>
+    <string name="tab_torrent_file">.torrent File</string>
+    <string name="tab_http_url">HTTP URL</string>
+    <string name="add_hint_magnet">magnet:?xt=urn:btih:…</string>
+    <string name="add_hint_http">https://example.com/file.bin</string>
+    <string name="add_pick_file">Pick .torrent file</string>
+    <string name="add_fetching">Fetching metadata…</string>
+    <string name="add_fetching_body">Contacting DHT nodes and peers. This can take a moment.</string>
+    <string name="add_private_badge">Private (DHT/PEX off)</string>
+    <string name="add_web_seeds">Web seeds: %1$d</string>
+    <string name="add_select_video_only">Select video only</string>
+    <string name="add_select_all">All</string>
+    <string name="add_select_none">None</string>
+    <string name="add_selected_size">Selected: %1$s</string>
+    <string name="add_free_space">Free space: %1$s</string>
+    <string name="add_insufficient_space">Not enough free space for the selected files.</string>
+    <string name="add_mode_stream">Stream Only (auto-clear)</string>
+    <string name="add_mode_download">Download &amp; Keep</string>
+    <string name="add_no_seed">No-Seed (0 upload)</string>
+    <string name="add_sequential">Sequential order</string>
+    <string name="add_start">Start download</string>
+    <string name="add_stream_now">Stream now</string>
+    <string name="add_error_invalid_magnet">That does not look like a magnet link.</string>
+    <string name="add_error_invalid_url">That does not look like a valid HTTP link.</string>
+
+    <!-- Player -->
+    <string name="player_keep">Keep</string>
+    <string name="player_external">Ext</string>
+    <string name="player_pip">PiP</string>
+    <string name="player_speed">Speed</string>
+    <string name="player_cc">CC: %1$s</string>
+    <string name="player_audio">Audio: %1$s</string>
+    <string name="player_fit">Fit</string>
+    <string name="player_lock">Lock</string>
+    <string name="player_sub_auto">Auto</string>
+    <string name="player_sub_pick">Pick external subtitle</string>
+    <string name="player_buffered">buffered</string>
+    <string name="player_needs_peers">needs peers</string>
+    <string name="player_cache_label">Stream-Only cache: %1$s</string>
+
+    <!-- Detail -->
+    <string name="detail_overview">Overview</string>
+    <string name="detail_files">Files</string>
+    <string name="detail_peers">Peers</string>
+    <string name="detail_trackers">Trackers</string>
+    <string name="detail_info_hash">Info hash</string>
+    <string name="detail_copy_hash">Copy hash</string>
+    <string name="detail_hash_copied">Info hash copied</string>
+    <string name="detail_share_ratio">Share ratio limit</string>
+    <string name="detail_seed_time">Seed time limit</string>
+    <string name="detail_speed_cap">Speed cap</string>
+    <string name="detail_keep_stream">Keep stream</string>
+    <string name="detail_sequential">Sequential</string>
+    <string name="detail_no_seed">No-seed</string>
+    <string name="detail_remove_only">Remove only</string>
+    <string name="detail_remove_and_files">Remove &amp; delete files</string>
+    <string name="detail_delete_title">Delete torrent?</string>
+    <string name="priority_high">High</string>
+    <string name="priority_normal">Normal</string>
+    <string name="priority_low">Low</string>
+    <string name="priority_skip">Skip</string>
+    <string name="file_play">Play</string>
+    <string name="peers_masked">Peer IPs are masked in logs</string>
+    <string name="tracker_add">Add tracker</string>
+    <string name="tracker_remove">Remove</string>
+    <string name="tracker_reannounce">Force reannounce</string>
+    <string name="tracker_private_notice">Private torrent — external trackers cannot be added (BEP 27).</string>
+    <string name="tracker_announcing">Announcing…</string>
+    <string name="tracker_working">Working</string>
+    <string name="tracker_error">Error</string>
+    <string name="empty_no_peers">No peers connected yet</string>
+    <string name="empty_no_trackers">No trackers yet</string>
+
+    <!-- Library -->
+    <string name="library_continue">Continue Watching</string>
+    <string name="library_completed">Completed</string>
+    <string name="library_filter_all">All</string>
+    <string name="library_filter_video">Video</string>
+    <string name="library_filter_audio">Audio</string>
+    <string name="library_filter_other">Other</string>
+    <string name="library_remaining_min">%1$d min left</string>
+    <string name="library_share">Share file</string>
+    <string name="library_empty">Completed downloads appear here.</string>
+
+    <!-- RSS -->
+    <string name="rss_title">RSS auto-download</string>
+    <string name="rss_add_feed">Add feed</string>
+    <string name="rss_edit_feed">Edit feed</string>
+    <string name="rss_poll_now">Poll now</string>
+    <string name="rss_last_polled">Last polled: %1$s</string>
+    <string name="rss_matched">%1$d matched</string>
+    <string name="rss_enabled">Enabled</string>
+    <string name="rss_url">Feed URL</string>
+    <string name="rss_name">Title</string>
+    <string name="rss_interval">Interval (minutes)</string>
+    <string name="rss_regex_include">Include regex</string>
+    <string name="rss_regex_exclude">Exclude regex</string>
+    <string name="rss_min_size">Min size</string>
+    <string name="rss_max_size">Max size</string>
+    <string name="rss_folder">Save folder</string>
+    <string name="rss_mode_notify">Notify only</string>
+    <string name="rss_mode_download">Download</string>
+    <string name="rss_mode_stream">Stream only</string>
+    <string name="rss_error_invalid_regex">That regex does not compile — please check the pattern.</string>
+    <string name="rss_error_interval">Interval must be at least 5 minutes.</string>
+    <string name="rss_empty">Add a feed to auto-download releases.</string>
+
+    <!-- Storage cleaner -->
+    <string name="storage_title">Storage</string>
+    <string name="storage_stream_cache">Stream-Only temp</string>
+    <string name="storage_active">Active downloads</string>
+    <string name="storage_completed">Completed media</string>
+    <string name="storage_http_partial">HTTP partial</string>
+    <string name="storage_logs">Logs &amp; database</string>
+    <string name="storage_quota">Stream-Only cache quota (LRU)</string>
+    <string name="storage_clear">Clear</string>
+    <string name="storage_clear_title">Clear %1$s?</string>
+    <string name="storage_clear_body">Files that are currently playing or downloading are never removed.</string>
+    <string name="storage_usage">Used %1$s of %2$s</string>
+
+    <!-- Network -->
+    <string name="network_title">Network</string>
+    <string name="network_global_dl">Global max download</string>
+    <string name="network_global_ul">Global max upload</string>
+    <string name="network_proxy">Proxy</string>
+    <string name="network_proxy_off">Off</string>
+    <string name="network_proxy_socks5">SOCKS5</string>
+    <string name="network_proxy_socks5h">SOCKS5h (remote DNS)</string>
+    <string name="network_proxy_http">HTTP</string>
+    <string name="network_test_proxy">Test proxy</string>
+    <string name="network_rtt">RTT %1$d ms</string>
+    <string name="network_dht">DHT</string>
+    <string name="network_pex">PEX</string>
+    <string name="network_lsd">LSD</string>
+    <string name="network_upnp">UPnP / NAT-PMP</string>
+    <string name="network_mse">MSE / PE mode</string>
+    <string name="network_utp">uTP (experimental)</string>
+    <string name="network_webseeds">Web seeds (BEP 19)</string>
+    <string name="network_listen_port">Listen port</string>
+    <string name="network_status_dht_nodes">DHT nodes: %1$d</string>
+    <string name="network_status_nat">NAT / port: %1$s</string>
+    <string name="network_status_sqlite">SQLite: %1$s</string>
+    <string name="network_status_rqbit">Engine: %1$s</string>
+    <string name="network_status_free">Free space: %1$s</string>
+    <string name="network_logs">Redacted log</string>
+    <string name="network_mask_ips">Mask peer IPs</string>
+    <string name="network_copy_log">Copy log</string>
+    <string name="network_share_log">Share log</string>
+
+    <!-- Permissions -->
+    <string name="perm_title">Permissions</string>
+    <string name="perm_notifications">Notifications</string>
+    <string name="perm_media">Media storage</string>
+    <string name="perm_all_files">All files access</string>
+    <string name="perm_battery">Unrestricted battery</string>
+    <string name="perm_granted">Granted</string>
+    <string name="perm_not_granted">Not granted</string>
+    <string name="perm_optional">Optional</string>
+    <string name="perm_grant">Grant</string>
+    <string name="perm_all_files_body">Lets you pick any save folder and play files in place. Without it, Alirin falls back to the system picker.</string>
+    <string name="perm_battery_body">Keeps downloads alive during long transfers. Some OEMs add their own restrictions.</string>
+    <string name="perm_oem_guide">OEM battery guide</string>
+    <string name="perm_oem_xiaomi">Xiaomi / HyperOS</string>
+    <string name="perm_oem_oppo">Oppo / ColorOS</string>
+    <string name="perm_oem_vivo">Vivo / Funtouch</string>
+    <string name="perm_oem_samsung">Samsung / One UI</string>
+
+    <!-- Settings -->
+    <string name="settings_behavior">Behavior</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_privacy">Privacy &amp; data</string>
+    <string name="settings_about">About</string>
+    <string name="settings_default_mode">Default mode</string>
+    <string name="settings_wifi_only">Wi-Fi only</string>
+    <string name="settings_no_seed">No-seed by default</string>
+    <string name="settings_sequential">Sequential by default</string>
+    <string name="settings_max_concurrent">Max concurrent torrents</string>
+    <string name="settings_keep_screen_on">Keep screen on in player</string>
+    <string name="settings_default_player">Default external player</string>
+    <string name="settings_player_chooser">System chooser</string>
+    <string name="settings_player_vlc">VLC</string>
+    <string name="settings_player_mpv">mpv</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_amoled">Pure AMOLED black</string>
+    <string name="settings_dynamic_color">Dynamic color (Monet)</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_mask_ips">Mask peer IPs in logs</string>
+    <string name="settings_export_config">Export config</string>
+    <string name="settings_import_config">Import config</string>
+    <string name="settings_clear_history">Clear playback history</string>
+    <string name="settings_licenses">Open-source licenses</string>
+    <string name="settings_about_abi">ABI: arm64-v8a only</string>
+    <string name="settings_about_16kb">16 KB page size ready</string>
+
+    <!-- Shared -->
+    <string name="engine_offline">Engine not connected</string>
+    <string name="engine_offline_body">The native engine is not wired in this build. Functionality appears once the core is integrated.</string>
+    <string name="error_generic">Something went wrong. Please try again.</string>
+    <string name="unit_kib">KiB</string>
+    <string name="unit_mib">MiB</string>
+    <string name="unit_gib">GiB</string>
+</resources>

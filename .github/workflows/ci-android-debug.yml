@@ -1,0 +1,181 @@
+name: CI — Android Debug Report (compile feedback without native .so)
+
+on:
+  pull_request:
+    paths:
+      - "app-android/**"
+      - ".github/workflows/ci-android-debug.yml"
+
+concurrency:
+  group: ci-android-debug-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-compile-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Probe real Maven versions
+        run: |
+          probe() {
+            local name="$1" url="$2"
+            local versions
+            versions=$(curl -fsSL --max-time 30 "$url" 2>/dev/null \
+              | grep -o '<version>[^<]*</version>' | sed 's/<[^>]*>//g' \
+              | grep -v -E 'alpha|beta|rc|dev|milestone' | tail -6 | tr '\n' ' ')
+            if [ -z "$versions" ]; then
+              echo "::error::PROBE $name: (metadata unavailable)"
+            else
+              echo "::error::PROBE $name: $versions"
+            fi
+          }
+          probe media3-exoplayer "https://dl.google.com/dl/android/maven2/androidx/media3/media3-exoplayer/maven-metadata.xml"
+          probe media3-ui "https://dl.google.com/dl/android/maven2/androidx/media3/media3-ui/maven-metadata.xml"
+          probe media3-ui-compose "https://dl.google.com/dl/android/maven2/androidx/media3/media3-ui-compose/maven-metadata.xml"
+          probe media3-ui-compose-m3 "https://dl.google.com/dl/android/maven2/androidx/media3/media3-ui-compose-material3/maven-metadata.xml"
+          probe navigation-compose "https://dl.google.com/dl/android/maven2/androidx/navigation/navigation-compose/maven-metadata.xml"
+          probe kotlin-plugin "https://plugins.gradle.org/m2/org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/maven-metadata.xml"
+          probe coil "https://repo.maven.apache.org/maven2/io/coil-kt/coil3/coil-compose/maven-metadata.xml"
+          probe coroutines "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/maven-metadata.xml"
+          probe serialization "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-json/maven-metadata.xml"
+          probe work-runtime "https://dl.google.com/dl/android/maven2/androidx/work/work-runtime-ktx/maven-metadata.xml"
+
+      - name: Use preinstalled Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          MANAGER=$(find "$SDK/cmdline-tools" -name sdkmanager | sort | tail -n1)
+          echo "sdkmanager: $MANAGER"
+          yes | "$MANAGER" --licenses > /dev/null 2>&1 || true
+          set +e
+          "$MANAGER" "platforms;android-37.2" "build-tools;37.0.0" > /tmp/sdk.log 2>&1
+          set -e
+          if [ ! -d "$SDK/platforms/android-37.2" ]; then
+            echo "::error::sdkmanager failed; fetching platform package directly from repository2-3.xml"
+            python3 .github/scripts/fetch_android_platform.py 37.2 "$SDK"
+          fi
+          if [ ! -d "$SDK/platforms/android-37.2" ]; then
+            echo "::error::android-37 platform missing after install; sdk.log follows"
+            echo "::error::SDKLOG $(tail -c 2500 /tmp/sdk.log | tr '\n' '~')"
+            echo "::error::SDKLOG2 $(tail -c 1500 /tmp/sdk2.log 2>/dev/null | tr '\n' '~')"
+            "$MANAGER" --list 2>/dev/null | grep -E "platforms;android-3[4-9]" | head -10 | while IFS= read -r l; do echo "::error::PLATLIST $l"; done
+            exit 1
+          fi
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+          gradle-version: current
+
+      - name: Compile, unit test and lint (Kotlin only — no jniLibs needed)
+        id: build
+        run: |
+          set +e
+          gradle -p app-android :app:testDebugUnitTest > /tmp/test.log 2>&1
+          TEST=$?
+          gradle -p app-android :app:lintDebug > /tmp/lint.log 2>&1
+          LINT=$?
+          gradle -p app-android :app:assembleDebug > /tmp/assemble.log 2>&1
+          ASSEMBLE=$?
+          set -e
+          echo "test=$TEST" >> "$GITHUB_OUTPUT"
+          echo "lint=$LINT" >> "$GITHUB_OUTPUT"
+          echo "assemble=$ASSEMBLE" >> "$GITHUB_OUTPUT"
+
+      - name: Publish report
+        if: always()
+        run: |
+          {
+            echo "## Android debug report"
+            echo ""
+            echo "- :app:testDebugUnitTest: **$([ "${{ steps.build.outputs.test }}" = "0" ] && echo PASS || echo FAIL)**"
+            echo "- :app:lintDebug: **$([ "${{ steps.build.outputs.lint }}" = "0" ] && echo PASS || echo FAIL)**"
+            echo "- :app:assembleDebug: **$([ "${{ steps.build.outputs.assemble }}" = "0" ] && echo PASS || echo FAIL)**"
+            echo ""
+            echo "<details><summary>test log (tail)</summary>"
+            echo ""
+            echo '```'
+            tail -n 120 /tmp/test.log 2>/dev/null || echo "(no test log)"
+            echo '```'
+            echo "</details>"
+            echo ""
+            echo "<details><summary>lint log (tail)</summary>"
+            echo ""
+            echo '```'
+            tail -n 120 /tmp/lint.log 2>/dev/null || echo "(no lint log)"
+            echo '```'
+            echo "</details>"
+            echo ""
+            echo "<details><summary>assemble log (tail)</summary>"
+            echo ""
+            echo '```'
+            tail -n 160 /tmp/assemble.log 2>/dev/null || echo "(no assemble log)"
+            echo '```'
+            echo "</details>"
+          } > report.md
+          LC_ALL=C tr -cd '\11\12\15\40-\176' < report.md > report-clean.md
+          # Machine-readable channel: error annotations (readable via checks API).
+          squash() {
+            local f="$1" log="$2"
+            [ -f "$log" ] || return 0
+            local t
+            t=$(sed -n '/What went wrong/,/Try:/p' "$log" | tr '\n' ' ' | head -c 1400)
+            [ -n "$t" ] && echo "::error::[$f] $t"
+            return 0
+          }
+          squash test /tmp/test.log
+          squash lint /tmp/lint.log
+          squash assemble /tmp/assemble.log
+          # PR comment via JSON payload (same pattern as ci-windows-debug.yml).
+          if [ -n "${{ github.event.pull_request.number }}" ]; then
+            python3 -c "import json,sys; json.dump({'body': open('report-clean.md').read()}, open('payload.json','w'))"
+            gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" \
+              --input payload.json > /dev/null || echo "::error::PR comment post failed"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Wrapper + gate checks
+        if: always()
+        run: |
+          chmod +x app-android/gradlew
+          WRAP=$(./app-android/gradlew -p app-android --version 2>/dev/null | grep -i "^Gradle" | head -1)
+          echo "::error::WRAPPER ${WRAP:-unavailable}"
+          BAD=$(grep -rn "androidx.compose.material2\|usesCleartextTraffic=\"true\"" app-android --include="*.kt" --include="*.xml" | head -5)
+          echo "::error::GATES ${BAD:-bans-clean}"
+          APK=$(find app-android -name "*.apk" | head -3 | tr '\n' ' ')
+          echo "::error::APK ${APK:-none}"
+
+      - name: Upload Debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: app-android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: ignore
+
+      - name: Annotate failing tests
+        if: always()
+        run: |
+          grep -E "FAILED$|FAILED |AssertionError|expected:|Test >" /tmp/test.log 2>/dev/null \
+            | grep -vE "Task :app:testDebugUnitTest|Execution failed|There were failing|FAILURE:" \
+            | sort -u | head -10 | while IFS= read -r l; do
+            echo "::error::T! $(echo "$l" | head -c 300)"
+          done
+
+      - name: Annotate lint errors
+        if: always()
+        run: |
+          grep -E ": Error: " /tmp/lint.log 2>/dev/null | sort -u | head -10 | while IFS= read -r l; do
+            echo "::error::L! $(echo "$l" | head -c 300)"
+          done
