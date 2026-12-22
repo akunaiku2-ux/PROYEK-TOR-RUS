@@ -87,10 +87,21 @@ jobs:
             echo "</details>"
           } > report.md
           LC_ALL=C tr -cd '\11\12\15\40-\176' < report.md > report-clean.md
-          cat report-clean.md >> "$GITHUB_STEP_SUMMARY"
+          # Machine-readable channel: error annotations (readable via checks API).
+          if [ "${{ steps.build.outputs.test }}" != "0" ]; then
+            grep -E "^(e: |error: |FAILURE:|> Task .* FAILED|Execution failed)" /tmp/test.log 2>/dev/null | head -25 | while IFS= read -r line; do echo "::error::[test] $line"; done
+          fi
+          if [ "${{ steps.build.outputs.lint }}" != "0" ]; then
+            grep -E "(Error:|error:|Warning:|Lint found)" /tmp/lint.log 2>/dev/null | head -25 | while IFS= read -r line; do echo "::error::[lint] $line"; done
+          fi
+          if [ "${{ steps.build.outputs.assemble }}" != "0" ]; then
+            grep -E "^(e: |error: |FAILURE:|> Task .* FAILED|Execution failed)" /tmp/assemble.log 2>/dev/null | head -25 | while IFS= read -r line; do echo "::error::[assemble] $line"; done
+          fi
+          # PR comment via JSON payload (same pattern as ci-windows-debug.yml).
           if [ -n "${{ github.event.pull_request.number }}" ]; then
+            python3 -c "import json,sys; json.dump({'body': open('report-clean.md').read()}, open('payload.json','w'))"
             gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" \
-              -f body="$(cat report-clean.md)" > /dev/null || echo "comment post failed; report is in the step summary"
+              --input payload.json > /dev/null || echo "::error::PR comment post failed"
           fi
         env:
           GH_TOKEN: ${{ github.token }}
