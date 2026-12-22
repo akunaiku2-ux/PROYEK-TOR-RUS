@@ -590,7 +590,10 @@ mod tests {
             .map(|i| format!("<item><title>t{i}</title><guid>g{i}</guid></item>"))
             .collect();
         let xml = format!("<rss><channel>{items}</channel></rss>");
-        assert_eq!(parse_feed(xml.as_bytes()).unwrap().len(), MAX_ITEMS_PER_POLL);
+        assert_eq!(
+            parse_feed(xml.as_bytes()).unwrap().len(),
+            MAX_ITEMS_PER_POLL
+        );
     }
 
     #[test]
