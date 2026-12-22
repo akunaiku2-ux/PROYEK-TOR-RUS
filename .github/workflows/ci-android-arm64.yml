@@ -172,13 +172,14 @@ jobs:
       - name: Annotate test and lint failures
         if: failure()
         run: |
-          grep -E "FAILED$|FAILED |AssertionError|expected:|error: |e: " /tmp/gradle-gates.log 2>/dev/null \
-            | grep -vE "Task :app|Execution failed|There were failing|FAILURE:|deprecat" \
-            | sort -u | head -10 | while IFS= read -r l; do
+          T=$(sed -n '/What went wrong/,/Try:/p' /tmp/gradle-gates.log | tr '\n' ' ' | head -c 1400)
+          [ -n "$T" ] && echo "::error::GLW $T"
+          U=$(sed -n '/FAILURE:/,/What went wrong/p' /tmp/gradle-gates.log | tr '\n' ' ' | head -c 1000)
+          [ -n "$U" ] && echo "::error::GFL $U"
+          grep -E ": Error: |^e: |error: |FAILED$" /tmp/gradle-gates.log 2>/dev/null \
+            | grep -vE "Task :app|Execution failed|deprecat" \
+            | sort -u | head -8 | while IFS= read -r l; do
             echo "::error::GL! $(echo "$l" | head -c 300)"
-          done
-          grep -E ": Error: " /tmp/gradle-gates.log 2>/dev/null | sort -u | head -8 | while IFS= read -r l; do
-            echo "::error::LT! $(echo "$l" | head -c 300)"
           done
 
       - name: Decode release keystore (if GitHub Secret exists)
