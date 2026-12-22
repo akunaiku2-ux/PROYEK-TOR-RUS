@@ -1,0 +1,109 @@
+name: CI — Windows Portable App (100% Pure Rust)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "windows/**"
+      - "rust/**"
+      - ".github/workflows/ci-windows.yml"
+  pull_request:
+    paths:
+      - "windows/**"
+      - "rust/**"
+      - ".github/workflows/ci-windows.yml"
+
+concurrency:
+  group: ci-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-windows-portable:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Assert zero Kotlin/JVM/Web/WebView2 artifacts in windows/
+        shell: pwsh
+        run: |
+          $forbidden = Get-ChildItem -Path windows -Recurse -Include *.kt,*.java,*.jar,*.js,*.ts,*.html -ErrorAction SilentlyContinue
+          if ($forbidden) {
+            Write-Error "UI-HC-03 violated! Non-Rust files found in windows/: $($forbidden.FullName -join ', ')"
+            exit 1
+          }
+          $toml = Get-Content windows/Cargo.toml -Raw
+          foreach ($bad in @("wry", "tao", "tauri", "slint", "webview2")) {
+            if ($toml -match "(?i)`"$bad`"|^$bad\s*=") {
+              Write-Error "UI-HC-03/11 violated! Forbidden crate found: $bad"
+              exit 1
+            }
+          }
+
+      - name: Install Rust toolchain (MSVC)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts (independent windows workspace)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            windows
+          key: ci-windows-rs-v1
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path windows/Cargo.toml -- --check
+
+      - name: Run clippy
+        run: cargo clippy --manifest-path windows/Cargo.toml --all-targets -- -D warnings
+
+      - name: Run Windows UI unit tests (portable, i18n parity, shortcuts, reducer)
+        run: cargo test --manifest-path windows/Cargo.toml
+
+      - name: Build release binary (x86_64-pc-windows-msvc)
+        run: cargo build --manifest-path windows/Cargo.toml --release --target x86_64-pc-windows-msvc
+
+      - name: Locate executable, smoke test (--version & --self-check), and package portable ZIP
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "windows/target/x86_64-pc-windows-msvc/release/*.exe" |
+            Where-Object { $_.Name -notmatch "build-script" } | Select-Object -First 1
+          if (-not $exe) { throw "Release .exe not found!" }
+          Write-Host "Found EXE: $($exe.FullName) ($([math]::Round($exe.Length / 1MB, 2)) MB)"
+
+          # Smoke test headless (exit code 0 wajib)
+          $p1 = Start-Process -FilePath $exe.FullName -ArgumentList "--version" -Wait -PassThru -NoNewWindow
+          if ($p1.ExitCode -ne 0) { throw "--version failed with exit code $($p1.ExitCode)" }
+          $p2 = Start-Process -FilePath $exe.FullName -ArgumentList "--self-check" -Wait -PassThru -NoNewWindow
+          if ($p2.ExitCode -ne 0) { throw "--self-check failed with exit code $($p2.ExitCode)" }
+
+          $stage = "dist/app-windows-x64-portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $exe.FullName "$stage/$($exe.Name)"
+          New-Item -ItemType File -Force -Path "$stage/portable.mode" | Out-Null
+          Copy-Item "windows/README-PORTABLE.txt" "$stage/README-PORTABLE.txt"
+          if (Test-Path "NOTICE-UI.md") { Copy-Item "NOTICE-UI.md" "$stage/NOTICE-UI.md" }
+          if (Test-Path "NOTICE-CORE.md") { Copy-Item "NOTICE-CORE.md" "$stage/NOTICE-CORE.md" }
+
+          $zip = "dist/app-windows-x64-portable.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  app-windows-x64-portable.zip" | Out-File -Encoding ascii "dist/SHA256SUMS-windows.txt"
+          $zipSize = [math]::Round((Get-Item $zip).Length / 1MB, 2)
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Windows Pure-Rust Portable Build`n- **EXE Size:** $([math]::Round($exe.Length / 1MB, 2)) MB`n- **ZIP Size:** $zipSize MB`n- **SHA-256:** ``$hash``"
+
+      - name: Upload Windows portable ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-portable
+          path: |
+            dist/app-windows-x64-portable.zip
+            dist/SHA256SUMS-windows.txt
+          if-no-files-found: error

@@ -1,0 +1,41 @@
+name: Windows polish (rustfmt + lockfile)
+
+on:
+  push:
+    paths:
+      - "windows/**"
+
+permissions:
+  contents: write
+
+jobs:
+  polish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: rustfmt
+
+      - name: Generate windows workspace lockfile
+        run: cargo generate-lockfile --manifest-path windows/Cargo.toml
+
+      - name: Format windows sources
+        run: cargo fmt --manifest-path windows/Cargo.toml
+
+      - name: Commit and push formatting + lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- windows
+          if git diff --cached --quiet; then
+            echo "windows/ already formatted and locked"
+          else
+            git commit -m "style(windows): rustfmt and lockfile"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
