@@ -127,6 +127,24 @@ impl Engine {
         self.add(AddTorrent::from_bytes(bytes), opts).await
     }
 
+    /// Add a torrent whose data already exists on disk: a seed, or a resume of a ledger entry.
+    /// Existing files are reused and verified piece by piece. Use only when the ledger already
+    /// knows this torrent, because a plain add refuses to touch existing files.
+    pub async fn add_existing_torrent_bytes(
+        &self,
+        bytes: Vec<u8>,
+        peers: Vec<SocketAddr>,
+        paused: bool,
+    ) -> Result<String> {
+        let opts = AddTorrentOptions {
+            paused,
+            initial_peers: Some(peers),
+            overwrite: true,
+            ..Default::default()
+        };
+        self.add(AddTorrent::from_bytes(bytes), opts).await
+    }
+
     async fn add(&self, add: AddTorrent<'_>, opts: AddTorrentOptions) -> Result<String> {
         // Network work happens here, outside every lock.
         let resp = self

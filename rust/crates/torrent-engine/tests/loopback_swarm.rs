@@ -97,7 +97,7 @@ async fn loopback_pause_reopen_resume_is_byte_exact() {
         .await
         .expect("start seeder");
     let hash = seeder
-        .add_torrent_bytes(torrent.clone(), false)
+        .add_existing_torrent_bytes(torrent.clone(), Vec::new(), false)
         .await
         .expect("seeder add");
     wait_for(&seeder, &hash, Duration::from_secs(60), |p| p.finished).await;
@@ -119,10 +119,16 @@ async fn loopback_pause_reopen_resume_is_byte_exact() {
         p.progress_bytes > 0 || p.finished
     })
     .await;
-    assert!(!mid.finished, "throttle too weak for a mid-download pause: {mid:?}");
+    assert!(
+        !mid.finished,
+        "throttle too weak for a mid-download pause: {mid:?}"
+    );
     leech1.pause(&hash).await.expect("pause");
     let at_pause = leech1.progress(&hash).expect("progress at pause");
-    assert!(!at_pause.finished, "pause came after completion: {at_pause:?}");
+    assert!(
+        !at_pause.finished,
+        "pause came after completion: {at_pause:?}"
+    );
     leech1.shutdown().await;
 
     // Checkpoint the verified bytes to the ledger, then close it.
@@ -147,8 +153,7 @@ async fn loopback_pause_reopen_resume_is_byte_exact() {
             },
         )
         .expect("insert torrent");
-        repo::set_verified_bytes(&db, "t1", at_pause.progress_bytes as i64, 0)
-            .expect("checkpoint");
+        repo::set_verified_bytes(&db, "t1", at_pause.progress_bytes as i64, 0).expect("checkpoint");
     }
 
     // Leecher, phase 2: a new session on a new port resumes from the files on disk.
@@ -156,7 +161,7 @@ async fn loopback_pause_reopen_resume_is_byte_exact() {
         .await
         .expect("restart leecher");
     let rhash = leech2
-        .add_torrent_bytes_with_peers(torrent.clone(), vec![peer], true)
+        .add_existing_torrent_bytes(torrent.clone(), vec![peer], true)
         .await
         .expect("re-add paused");
     assert_eq!(rhash, hash);
