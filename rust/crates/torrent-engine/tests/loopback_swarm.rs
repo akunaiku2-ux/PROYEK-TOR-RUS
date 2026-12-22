@@ -15,9 +15,9 @@ use torrent_db::repo::{self, NewTorrent};
 use torrent_engine::adapter::{Engine, EngineConfig, Progress};
 use torrent_engine::journal;
 use torrent_engine::journal::reconcile_startup;
-use torrent_engine::supervisor;
 use torrent_engine::ledger_guard::StartupAction;
 use torrent_engine::policy::MseMode;
+use torrent_engine::supervisor;
 
 const FILE_LEN: usize = 2 * 1024 * 1024;
 const PIECE_LEN: u32 = 64 * 1024;
