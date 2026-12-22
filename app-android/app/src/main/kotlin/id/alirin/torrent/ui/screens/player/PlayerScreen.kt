@@ -121,7 +121,11 @@ fun PlayerScreen(
         }
         player.addListener(listener)
         onDispose {
-            runCatching { gateway.upsertPlaybackProgress(torrentId, fileIndex, player.currentPosition) }
+            runCatching {
+                kotlinx.coroutines.runBlocking {
+                    gateway.upsertPlaybackProgress(torrentId, fileIndex, player.currentPosition)
+                }
+            }
             player.removeListener(listener)
             player.release()
         }
@@ -160,7 +164,9 @@ fun PlayerScreen(
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = {
-                    runCatching { gateway.keepStream(torrentId) }
+                    runCatching {
+                        kotlinx.coroutines.runBlocking { gateway.keepStream(torrentId) }
+                    }
                 }, enabled = !locked && detail?.info?.isStreamOnly == true) {
                     Text(stringResource(R.string.player_keep), color = Color.White)
                 }
