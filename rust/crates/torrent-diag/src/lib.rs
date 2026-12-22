@@ -160,7 +160,10 @@ mod tests {
         assert_eq!(log.len(), 2);
         assert!(!log.is_empty());
         let lines = log.recent(10);
-        assert_eq!(lines, vec!["two".to_owned(), "Cookie: [REDACTED]".to_owned()]);
+        assert_eq!(
+            lines,
+            vec!["two".to_owned(), "Cookie: [REDACTED]".to_owned()]
+        );
         assert_eq!(log.recent(1), vec!["Cookie: [REDACTED]".to_owned()]);
         log.clear();
         assert!(log.is_empty());
