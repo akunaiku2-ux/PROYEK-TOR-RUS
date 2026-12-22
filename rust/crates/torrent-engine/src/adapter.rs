@@ -15,8 +15,12 @@ use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, Api, ListenerMode, ListenerOptions,
     ManagedTorrent, PieceOrder, Session, SessionOptions,
 };
+use std::io::SeekFrom;
+
 use thiserror::Error;
-use tokio::sync::broadcast;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt};
+use tokio::sync::{Mutex as AsyncMutex, broadcast};
+use torrent_stream::reader::{PieceSource, ReadError};
 
 use crate::events::EngineEvent;
 use crate::policy::{MseMode, tracker_edit_allowed};
@@ -403,6 +407,61 @@ impl Engine {
     /// Stop the session (used on clean shutdown, after the ledger flush).
     pub async fn shutdown(&self) {
         self.session.stop().await;
+    }
+}
+
+/// One file of a torrent, read through librqbit's stream (BAB 10.3). Reads wait for the pieces
+/// they need, so playback starts as soon as the first pieces arrive.
+///
+/// The stream type is generic so this module never has to name librqbit's `FileStream`.
+pub struct TorrentFileSource<S> {
+    stream: AsyncMutex<S>,
+}
+
+impl<S> PieceSource for TorrentFileSource<S>
+where
+    S: AsyncRead + AsyncSeek + Unpin + Send,
+{
+    async fn read_at(&self, offset: u64, len: usize) -> std::result::Result<Vec<u8>, ReadError> {
+        let mut stream = self.stream.lock().await;
+        stream
+            .seek(SeekFrom::Start(offset))
+            .await
+            .map_err(|e| ReadError::Source(e.to_string()))?;
+        let mut buf = vec![0u8; len];
+        let mut filled = 0;
+        while filled < len {
+            let n = stream
+                .read(&mut buf[filled..])
+                .await
+                .map_err(|e| ReadError::Source(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        buf.truncate(filled);
+        Ok(buf)
+    }
+}
+
+impl Engine {
+    /// Open file `file_index` of a torrent as a stream source. Waits for the initial check, so
+    /// cached pieces are trusted only after they were verified.
+    pub async fn open_file_source(
+        &self,
+        hash: &str,
+        file_index: usize,
+    ) -> Result<TorrentFileSource<impl AsyncRead + AsyncSeek + Unpin + Send + use<>>> {
+        self.wait_until_initialized(hash).await?;
+        let handle = self.handle(hash)?;
+        let stream = handle
+            .stream(file_index)
+            .await
+            .map_err(|e| EngineError::Engine(e.to_string()))?;
+        Ok(TorrentFileSource {
+            stream: AsyncMutex::new(stream),
+        })
     }
 }
 
