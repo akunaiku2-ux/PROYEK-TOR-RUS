@@ -209,3 +209,62 @@ mod tests {
         ));
     }
 }
+
+/// Synchronous pre-check with no DNS lookup, for use as a session-level filter (ADR-0006).
+///
+/// Refuses non-HTTP(S) schemes, embedded credentials, IP literals that are not public, and local
+/// host names. It does not replace [`validate_and_pin_url`], which also checks the addresses a
+/// name resolves to and pins them.
+pub fn url_passes_static_checks(url: &Url) -> bool {
+    if !matches!(url.scheme(), "http" | "https") {
+        return false;
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    match url.host() {
+        Some(Host::Ipv4(ip)) => is_public_routable_ip(IpAddr::V4(ip)),
+        Some(Host::Ipv6(ip)) => is_public_routable_ip(IpAddr::V6(ip)),
+        Some(Host::Domain(name)) => {
+            let name = name.trim_end_matches('.').to_ascii_lowercase();
+            let local = name == "localhost"
+                || name.ends_with(".localhost")
+                || name.ends_with(".local")
+                || name.ends_with(".internal");
+            !local
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod static_check_tests {
+    use super::*;
+
+    fn allowed(raw: &str) -> bool {
+        url_passes_static_checks(&Url::parse(raw).expect("url"))
+    }
+
+    #[test]
+    fn public_https_hosts_pass() {
+        assert!(allowed("https://mirror.example.org/file.iso"));
+        assert!(allowed("http://93.184.216.34/file.iso"));
+    }
+
+    #[test]
+    fn local_private_and_metadata_addresses_fail() {
+        assert!(!allowed("http://127.0.0.1/x"));
+        assert!(!allowed("http://169.254.169.254/latest/meta-data"));
+        assert!(!allowed("http://192.168.1.1/x"));
+        assert!(!allowed("http://[::1]/x"));
+        assert!(!allowed("http://localhost:8080/x"));
+        assert!(!allowed("http://nas.local/x"));
+    }
+
+    #[test]
+    fn other_schemes_and_credentials_fail() {
+        assert!(!allowed("ftp://example.org/x"));
+        assert!(!allowed("file:///etc/passwd"));
+        assert!(!allowed("https://user:secret@example.org/x"));
+    }
+}

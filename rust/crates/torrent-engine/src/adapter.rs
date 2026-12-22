@@ -91,6 +91,10 @@ impl Engine {
             fastresume: true,
             ..Default::default()
         };
+        // ADR-0006: only web seeds that pass our static guard may be used.
+        let web_seed_guard: Arc<dyn Fn(&url::Url) -> bool + Send + Sync> =
+            Arc::new(|url: &url::Url| torrent_webseed::ssrf_guard::url_passes_static_checks(url));
+        opts.web_seed_filter = Some(web_seed_guard);
         if !cfg.dht {
             opts.dht = None;
             opts.disable_local_service_discovery = true;

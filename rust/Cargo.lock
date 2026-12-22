@@ -3399,6 +3399,8 @@ dependencies = [
  "tokio",
  "torrent-db",
  "torrent-stream",
+ "torrent-webseed",
+ "url",
 ]
 
 [[package]]
