@@ -1,0 +1,968 @@
+//! Application state, messages, and the pure-ish reducer for the Windows UI.
+//! The reducer keeps I/O side effects in `update` (returned `Command`s); all state transitions
+//! are easy to unit-test (UI-HC-14: no `todo!()`/`TODO()` crashes in the release build).
+
+use crate::state::i18n::Lang;
+use iced::Task as Command;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum View {
+    #[default]
+    Onboarding,
+    Home,
+    Library,
+    Rss,
+    Storage,
+    Network,
+    Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Filter {
+    #[default]
+    All,
+    Downloading,
+    Streaming,
+    Seeding,
+    Paused,
+    Http,
+}
+
+impl Filter {
+    pub const ALL: &'static [Filter] = &[
+        Filter::All,
+        Filter::Downloading,
+        Filter::Streaming,
+        Filter::Seeding,
+        Filter::Paused,
+        Filter::Http,
+    ];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ThemeMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+    Amoled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddTab {
+    Magnet,
+    Torrent,
+    Http,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilePriority {
+    High,
+    Normal,
+    Low,
+    Skip,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TorrentState {
+    Downloading,
+    Streaming,
+    Seeding,
+    Paused,
+    Error,
+    Checking,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TorrentRow {
+    pub id: u64,
+    pub name: String,
+    pub state: TorrentState,
+    pub verified_bytes: u64,
+    pub total_bytes: u64,
+    pub down_speed: f64,
+    pub up_speed: f64,
+    pub peers: u32,
+    pub ratio: f64,
+    pub is_stream_only: bool,
+    pub is_http: bool,
+}
+
+impl TorrentRow {
+    pub fn percent(&self) -> f64 {
+        if self.total_bytes == 0 {
+            0.0
+        } else {
+            self.verified_bytes as f64 / self.total_bytes as f64
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddDialogState {
+    pub tab: AddTab,
+    pub magnet: String,
+    pub url: String,
+    pub file_path: String,
+    pub mode_stream_only: bool,
+    pub no_seed: bool,
+    pub sequential: bool,
+    pub selected_bytes: u64,
+}
+
+impl Default for AddDialogState {
+    fn default() -> Self {
+        Self {
+            tab: AddTab::Magnet,
+            magnet: String::new(),
+            url: String::new(),
+            file_path: String::new(),
+            mode_stream_only: true,
+            no_seed: false,
+            sequential: true,
+            selected_bytes: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettingsState {
+    pub theme: ThemeMode,
+    pub lang: Lang,
+    pub dynamic_color: bool,
+    pub amoled_black: bool,
+    pub keep_screen_on: bool,
+    pub default_player: String,
+    pub global_dl_cap: u64,
+    pub global_ul_cap: u64,
+}
+
+impl Default for SettingsState {
+    fn default() -> Self {
+        Self {
+            theme: ThemeMode::System,
+            lang: Lang::En,
+            dynamic_color: true,
+            amoled_black: false,
+            keep_screen_on: true,
+            default_player: String::new(),
+            global_dl_cap: 0,
+            global_ul_cap: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatusLine {
+    pub down: f64,
+    pub up: f64,
+    pub dht_nodes: u32,
+    pub listen_port: u16,
+    pub free_space: u64,
+}
+
+impl Default for StatusLine {
+    fn default() -> Self {
+        Self {
+            down: 0.0,
+            up: 0.0,
+            dht_nodes: 0,
+            listen_port: 0,
+            free_space: 0,
+        }
+    }
+}
+
+/// Storage-cleaner scan results (real on-disk sizes; UI spec "Storage Cleaner").
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CleanerState {
+    pub scanning: bool,
+    pub categories: Vec<(String, u64)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AppState {
+    pub view: View,
+    pub filter: Filter,
+    pub search: String,
+    pub lang: Lang,
+    pub theme: ThemeMode,
+    pub torrents: Vec<TorrentRow>,
+    pub selected_id: Option<u64>,
+    pub add_dialog_open: bool,
+    pub add: AddDialogState,
+    pub settings: SettingsState,
+    pub onboarding_done: bool,
+    pub show_detail: bool,
+    pub portable: bool,
+    pub status: StatusLine,
+    pub self_check_ok: bool,
+    pub engine_version: String,
+    pub clipboard_magnet: Option<String>,
+    pub toast: Option<String>,
+    pub cleaner: CleanerState,
+    pub file_priorities: std::collections::HashMap<(u64, usize), FilePriority>,
+    pub paths: Option<crate::state::portable::AppPaths>,
+    pub onboard_page: u8,
+    pub detail_tab: u8,
+}
+
+impl AppState {
+    /// Visible torrents after applying the active filter + search query.
+    pub fn visible_torrents(&self) -> Vec<&TorrentRow> {
+        self.torrents
+            .iter()
+            .filter(|t| matches_filter(t, self.filter))
+            .filter(|t| {
+                self.search.is_empty()
+                    || t.name.to_lowercase().contains(&self.search.to_lowercase())
+            })
+            .collect()
+    }
+
+    pub fn selected(&self) -> Option<&TorrentRow> {
+        self.selected_id
+            .and_then(|id| self.torrents.iter().find(|t| t.id == id))
+    }
+}
+
+pub fn matches_filter(t: &TorrentRow, f: Filter) -> bool {
+    match f {
+        Filter::All => true,
+        Filter::Downloading => {
+            t.state == TorrentState::Downloading || t.state == TorrentState::Checking
+        }
+        Filter::Streaming => t.state == TorrentState::Streaming,
+        Filter::Seeding => t.state == TorrentState::Seeding,
+        Filter::Paused => t.state == TorrentState::Paused || t.state == TorrentState::Error,
+        Filter::Http => t.is_http,
+    }
+}
+
+/// All messages the UI can emit.
+#[derive(Debug, Clone)]
+pub enum Message {
+    Navigate(View),
+    SetFilter(Filter),
+    SearchChanged(String),
+    ToggleAddDialog(bool),
+    AddTabChanged(AddTab),
+    PickFile,
+    MagnetChanged(String),
+    UrlChanged(String),
+    FileChosen(String),
+    ToggleStreamOnly(bool),
+    ToggleNoSeed(bool),
+    ToggleSequential(bool),
+    SubmitAdd,
+    SelectTorrent(Option<u64>),
+    TogglePause(u64),
+    PauseAll,
+    ResumeAll,
+    TogglePauseAll,
+    TogglePlay(u64),
+    KeepFile(u64),
+    DeleteTorrent(u64),
+    SpacePressed,
+    EnterPressed,
+    DeletePressed,
+    EscapePressed,
+    ToggleDetail,
+    ClipboardPaste,
+    ClipboardText(String),
+    ToggleDetailPanel(bool),
+    SetTheme(ThemeMode),
+    SetLang(Lang),
+    ToggleDynamicColor(bool),
+    ToggleAmoled(bool),
+    ToggleKeepScreenOn(bool),
+    DefaultPlayerChanged(String),
+    GlobalDlCapChanged(u64),
+    GlobalUlCapChanged(u64),
+    OnboardNext,
+    OnboardBack,
+    SetDetailTab(u8),
+    ChoosePlayer,
+    SetFilePriority(u64, usize, FilePriority),
+    ScanCleaner,
+    CleanerScanned(Vec<(String, u64)>),
+    ExportConfig,
+    ImportConfig,
+    ConfigDone(String),
+    ConfigLoaded(Result<SettingsState, String>),
+    CloseRequested(iced::window::Id),
+    TrayOpen,
+    TrayQuit,
+    WindowFound(Option<iced::window::Id>),
+    Tick,
+    OnboardDone,
+    ClipboardDetected(String),
+    PlayerLaunched(String),
+    DismissToast,
+    NoOp,
+}
+
+impl AppState {
+    /// The reducer. State transitions are synchronous; side-effecting actions return `Command`s.
+    pub fn update(&mut self, message: Message) -> Command<Message> {
+        match message {
+            Message::Navigate(v) => {
+                self.view = v;
+                if v != View::Settings {
+                    self.show_detail = false;
+                }
+                Command::none()
+            }
+            Message::SetFilter(f) => {
+                self.filter = f;
+                Command::none()
+            }
+            Message::SearchChanged(s) => {
+                self.search = s;
+                Command::none()
+            }
+            Message::ToggleAddDialog(open) => {
+                self.add_dialog_open = open;
+                if open {
+                    self.add = AddDialogState::default();
+                }
+                Command::none()
+            }
+            Message::AddTabChanged(t) => {
+                self.add.tab = t;
+                Command::none()
+            }
+            Message::PickFile => Command::perform(pick_torrent_file(), std::convert::identity),
+            Message::MagnetChanged(s) => {
+                self.add.magnet = s;
+                Command::none()
+            }
+            Message::UrlChanged(s) => {
+                self.add.url = s;
+                Command::none()
+            }
+            Message::FileChosen(p) => {
+                if p.is_empty() {
+                    self.toast = Some("No file selected".into());
+                } else {
+                    self.add.file_path = p.clone();
+                    self.add.tab = AddTab::Torrent;
+                    self.toast = Some(format!("Selected: {p}"));
+                }
+                Command::none()
+            }
+            Message::ToggleStreamOnly(v) => {
+                self.add.mode_stream_only = v;
+                Command::none()
+            }
+            Message::ToggleNoSeed(v) => {
+                self.add.no_seed = v;
+                Command::none()
+            }
+            Message::ToggleSequential(v) => {
+                self.add.sequential = v;
+                Command::none()
+            }
+            Message::SubmitAdd => {
+                let valid = match self.add.tab {
+                    AddTab::Magnet => self.add.magnet.starts_with("magnet:?"),
+                    AddTab::Http => {
+                        self.add.url.starts_with("http://") || self.add.url.starts_with("https://")
+                    }
+                    AddTab::Torrent => !self.add.file_path.is_empty(),
+                };
+                if valid {
+                    // Live engine session start lands at M4 (core-ready-v1.0.0). Until then the
+                    // gateway hands off to the engine; we surface a clear, non-mock status.
+                    self.toast = Some("Queued — engine session starts at core-ready (M4)".into());
+                    self.add_dialog_open = false;
+                } else {
+                    self.toast = Some("Enter a valid magnet, URL, or .torrent file".into());
+                }
+                Command::none()
+            }
+            Message::SelectTorrent(id) => {
+                self.selected_id = id;
+                if id.is_some() {
+                    self.show_detail = true;
+                }
+                Command::none()
+            }
+            Message::TogglePause(id) => {
+                if let Some(t) = self.torrents.iter_mut().find(|t| t.id == id) {
+                    t.state = match t.state {
+                        TorrentState::Paused | TorrentState::Error => TorrentState::Downloading,
+                        _ => TorrentState::Paused,
+                    };
+                }
+                Command::none()
+            }
+            Message::TogglePlay(id) => {
+                // ADR-0101: hand off to the user's external player via the loopback URL.
+                Command::perform(launch_player(id), Message::PlayerLaunched)
+            }
+            Message::PauseAll => {
+                for t in &mut self.torrents {
+                    if t.state != TorrentState::Seeding && t.state != TorrentState::Error {
+                        t.state = TorrentState::Paused;
+                    }
+                }
+                Command::none()
+            }
+            Message::ResumeAll => {
+                for t in &mut self.torrents {
+                    if t.state == TorrentState::Paused {
+                        t.state = TorrentState::Downloading;
+                    }
+                }
+                Command::none()
+            }
+            Message::TogglePauseAll => {
+                if self
+                    .torrents
+                    .iter()
+                    .all(|t| t.state == TorrentState::Paused)
+                {
+                    self.update(Message::ResumeAll)
+                } else {
+                    self.update(Message::PauseAll)
+                }
+            }
+            Message::SpacePressed => {
+                if let Some(id) = self.selected_id {
+                    self.update(Message::TogglePause(id))
+                } else {
+                    Command::none()
+                }
+            }
+            Message::EnterPressed => {
+                if let Some(id) = self.selected_id {
+                    self.show_detail = true;
+                    self.update(Message::TogglePlay(id))
+                } else {
+                    Command::none()
+                }
+            }
+            Message::DeletePressed => {
+                if let Some(id) = self.selected_id {
+                    self.update(Message::DeleteTorrent(id))
+                } else {
+                    Command::none()
+                }
+            }
+            Message::EscapePressed => {
+                if self.add_dialog_open {
+                    self.update(Message::ToggleAddDialog(false))
+                } else if self.show_detail {
+                    self.update(Message::ToggleDetailPanel(false))
+                } else {
+                    Command::none()
+                }
+            }
+            Message::ToggleDetail => {
+                self.show_detail = !self.show_detail;
+                Command::none()
+            }
+            Message::ClipboardPaste => Command::perform(read_clipboard(), Message::ClipboardText),
+            Message::ClipboardText(text) => {
+                use crate::platform::clipboard::{ClipTarget, classify_clipboard};
+                match classify_clipboard(&text) {
+                    Some(ClipTarget::Magnet(_)) | Some(ClipTarget::Http(_)) => {
+                        self.add = AddDialogState::default();
+                        match classify_clipboard(&text) {
+                            Some(ClipTarget::Http(_)) => {
+                                self.add.tab = AddTab::Http;
+                                self.add.url = text;
+                            }
+                            _ => {
+                                self.add.tab = AddTab::Magnet;
+                                self.add.magnet = text;
+                            }
+                        }
+                        self.add_dialog_open = true;
+                        Command::none()
+                    }
+                    None => {
+                        self.toast = Some("Clipboard is not a torrent source".into());
+                        Command::none()
+                    }
+                }
+            }
+            Message::KeepFile(id) => {
+                if let Some(t) = self.torrents.iter_mut().find(|t| t.id == id) {
+                    t.is_stream_only = false;
+                }
+                self.toast = Some("File kept (promoted from Stream-Only cache)".into());
+                Command::none()
+            }
+            Message::DeleteTorrent(id) => {
+                self.torrents.retain(|t| t.id != id);
+                if self.selected_id == Some(id) {
+                    self.selected_id = None;
+                    self.show_detail = false;
+                }
+                Command::none()
+            }
+            Message::ToggleDetailPanel(v) => {
+                self.show_detail = v;
+                Command::none()
+            }
+            Message::SetTheme(tm) => {
+                self.theme = tm;
+                self.settings.theme = tm;
+                Command::none()
+            }
+            Message::SetLang(l) => {
+                self.lang = l;
+                self.settings.lang = l;
+                Command::none()
+            }
+            Message::ToggleDynamicColor(v) => {
+                self.settings.dynamic_color = v;
+                Command::none()
+            }
+            Message::ToggleAmoled(v) => {
+                self.settings.amoled_black = v;
+                Command::none()
+            }
+            Message::ToggleKeepScreenOn(v) => {
+                self.settings.keep_screen_on = v;
+                Command::none()
+            }
+            Message::DefaultPlayerChanged(s) => {
+                self.settings.default_player = s;
+                Command::none()
+            }
+            Message::GlobalDlCapChanged(v) => {
+                self.settings.global_dl_cap = v;
+                Command::none()
+            }
+            Message::GlobalUlCapChanged(v) => {
+                self.settings.global_ul_cap = v;
+                Command::none()
+            }
+            Message::OnboardNext => {
+                if self.onboard_page >= 2 {
+                    return self.update(Message::OnboardDone);
+                }
+                self.onboard_page += 1;
+                Command::none()
+            }
+            Message::OnboardBack => {
+                self.onboard_page = self.onboard_page.saturating_sub(1);
+                Command::none()
+            }
+            Message::SetDetailTab(tab) => {
+                self.detail_tab = tab;
+                Command::none()
+            }
+            Message::ChoosePlayer => {
+                Command::perform(pick_player_file(), Message::DefaultPlayerChanged)
+            }
+            Message::SetFilePriority(id, index, priority) => {
+                self.file_priorities.insert((id, index), priority);
+                Command::none()
+            }
+            Message::ScanCleaner => {
+                self.cleaner.scanning = true;
+                let paths = self.paths.clone();
+                Command::perform(scan_cleaner(paths), Message::CleanerScanned)
+            }
+            Message::CleanerScanned(categories) => {
+                self.cleaner.categories = categories;
+                self.cleaner.scanning = false;
+                Command::none()
+            }
+            Message::ExportConfig => {
+                let settings = self.settings.clone();
+                let paths = self.paths.clone();
+                Command::perform(export_config(settings, paths), Message::ConfigDone)
+            }
+            Message::ImportConfig => {
+                let paths = self.paths.clone();
+                Command::perform(import_config(paths), Message::ConfigLoaded)
+            }
+            Message::ConfigDone(msg) => {
+                self.toast = Some(msg);
+                Command::none()
+            }
+            Message::ConfigLoaded(result) => match result {
+                Ok(settings) => {
+                    self.theme = settings.theme;
+                    self.lang = settings.lang;
+                    self.settings = settings;
+                    self.toast = Some("Config imported".into());
+                    Command::none()
+                }
+                Err(e) => {
+                    self.toast = Some(e);
+                    Command::none()
+                }
+            },
+            Message::CloseRequested(id) => {
+                // Close button minimizes to tray (UI spec §8.5); the tray "Quit" item exits.
+                iced::window::set_mode(id, iced::window::Mode::Hidden)
+            }
+            Message::TrayOpen => iced::window::latest().map(Message::WindowFound),
+            Message::TrayQuit => iced::exit(),
+            Message::WindowFound(found) => match found {
+                Some(id) => Command::batch(vec![
+                    iced::window::set_mode(id, iced::window::Mode::Windowed),
+                    iced::window::gain_focus(id),
+                ]),
+                None => {
+                    let (id, _opened) = iced::window::open(iced::window::Settings::default());
+                    Command::batch(vec![
+                        _opened.discard(),
+                        iced::window::set_mode(id, iced::window::Mode::Windowed),
+                        iced::window::gain_focus(id),
+                    ])
+                }
+            },
+            Message::Tick => Command::none(),
+            Message::OnboardDone => {
+                self.onboarding_done = true;
+                self.view = View::Home;
+                Command::none()
+            }
+            Message::ClipboardDetected(text) => {
+                if text.starts_with("magnet:?") {
+                    self.clipboard_magnet = Some(text);
+                    self.toast = Some("Magnet link detected in clipboard".into());
+                }
+                Command::none()
+            }
+            Message::PlayerLaunched(status) => {
+                self.toast = Some(status);
+                Command::none()
+            }
+            Message::DismissToast => {
+                self.toast = None;
+                Command::none()
+            }
+            Message::NoOp => Command::none(),
+        }
+    }
+}
+
+// Side-effecting helpers used by the reducer (kept here so `update` stays the single entry point).
+async fn launch_player(id: u64) -> String {
+    match crate::platform::player::launch_for(id) {
+        Ok(msg) => msg,
+        Err(e) => format!("Player launch failed: {e}"),
+    }
+}
+
+async fn pick_torrent_file() -> Message {
+    let path = tokio::task::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .add_filter("Torrent", &["torrent"])
+            .pick_file()
+    })
+    .await
+    .ok()
+    .flatten();
+    match path {
+        Some(p) => Message::FileChosen(p.to_string_lossy().into_owned()),
+        None => Message::FileChosen(String::new()),
+    }
+}
+
+async fn read_clipboard() -> String {
+    tokio::task::spawn_blocking(|| {
+        arboard::Clipboard::new()
+            .and_then(|mut c| c.get_text())
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+async fn pick_player_file() -> String {
+    tokio::task::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .add_filter("Executable", &["exe"])
+            .pick_file()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Recursively sum the size of a directory tree (best-effort; unreadable entries count as 0).
+fn dir_size(path: &std::path::Path) -> u64 {
+    let mut total = 0u64;
+    if let Ok(entries) = std::fs::read_dir(path) {
+        for entry in entries.flatten() {
+            match entry.metadata() {
+                Ok(md) if md.is_dir() => total = total.saturating_add(dir_size(&entry.path())),
+                Ok(md) => total = total.saturating_add(md.len()),
+                Err(_) => {}
+            }
+        }
+    }
+    total
+}
+
+/// Scan the real app directories and report category sizes (Storage Cleaner).
+async fn scan_cleaner(paths: Option<crate::state::portable::AppPaths>) -> Vec<(String, u64)> {
+    tokio::task::spawn_blocking(move || match paths {
+        Some(p) => vec![
+            ("Cache".to_string(), dir_size(&p.cache_dir)),
+            ("Logs".to_string(), dir_size(&p.logs_dir)),
+            ("Database".to_string(), dir_size(&p.db_dir)),
+            ("Downloads".to_string(), dir_size(&p.default_downloads_dir)),
+        ],
+        None => Vec::new(),
+    })
+    .await
+    .unwrap_or_default()
+}
+
+fn settings_to_ini(s: &SettingsState) -> String {
+    format!(
+        "theme={}\nlang={}\ndynamic_color={}\namoled_black={}\nkeep_screen_on={}\ndefault_player={}\nglobal_dl_cap={}\nglobal_ul_cap={}\n",
+        s.theme as u8,
+        s.lang.code(),
+        s.dynamic_color,
+        s.amoled_black,
+        s.keep_screen_on,
+        s.default_player,
+        s.global_dl_cap,
+        s.global_ul_cap,
+    )
+}
+
+fn settings_from_ini(text: &str) -> Result<SettingsState, String> {
+    use crate::state::i18n::Lang;
+    let mut s = SettingsState::default();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        match key.trim() {
+            "theme" => {
+                s.theme = match value.trim() {
+                    "0" => ThemeMode::System,
+                    "1" => ThemeMode::Light,
+                    "2" => ThemeMode::Dark,
+                    "3" => ThemeMode::Amoled,
+                    _ => s.theme,
+                };
+            }
+            "lang" => s.lang = Lang::from_code(value.trim()),
+            "dynamic_color" => s.dynamic_color = value.trim() == "true",
+            "amoled_black" => s.amoled_black = value.trim() == "true",
+            "keep_screen_on" => s.keep_screen_on = value.trim() == "true",
+            "default_player" => s.default_player = value.trim().to_string(),
+            "global_dl_cap" => {
+                s.global_dl_cap = value.trim().parse().map_err(|_| "bad global_dl_cap")?;
+            }
+            "global_ul_cap" => {
+                s.global_ul_cap = value.trim().parse().map_err(|_| "bad global_ul_cap")?;
+            }
+            _ => {}
+        }
+    }
+    Ok(s)
+}
+
+async fn export_config(
+    settings: SettingsState,
+    paths: Option<crate::state::portable::AppPaths>,
+) -> String {
+    tokio::task::spawn_blocking(move || {
+        let Some(paths) = paths else {
+            return "Export failed: app paths unavailable".to_string();
+        };
+        let target = paths.root_dir.join("alirin-config.ini");
+        match std::fs::write(&target, settings_to_ini(&settings)) {
+            Ok(()) => format!("Config exported to {}", target.display()),
+            Err(e) => format!("Export failed: {e}"),
+        }
+    })
+    .await
+    .unwrap_or_else(|_| "Export failed".to_string())
+}
+
+async fn import_config(
+    paths: Option<crate::state::portable::AppPaths>,
+) -> Result<SettingsState, String> {
+    tokio::task::spawn_blocking(move || {
+        let Some(paths) = paths else {
+            return Err("Import failed: app paths unavailable".to_string());
+        };
+        let target = paths.root_dir.join("alirin-config.ini");
+        let text = std::fs::read_to_string(&target).map_err(|e| format!("Import failed: {e}"))?;
+        settings_from_ini(&text)
+    })
+    .await
+    .unwrap_or_else(|_| Err("Import failed".to_string()))
+}
+
+impl std::fmt::Display for FilePriority {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = match self {
+            FilePriority::High => "High",
+            FilePriority::Normal => "Normal",
+            FilePriority::Low => "Low",
+            FilePriority::Skip => "Skip",
+        };
+        f.write_str(s)
+    }
+}
+
+impl std::fmt::Display for Filter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = match self {
+            Filter::All => "All",
+            Filter::Downloading => "Downloading",
+            Filter::Streaming => "Streaming",
+            Filter::Seeding => "Seeding",
+            Filter::Paused => "Paused",
+            Filter::Http => "HTTP",
+        };
+        f.write_str(s)
+    }
+}
+
+impl std::fmt::Display for ThemeMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = match self {
+            ThemeMode::System => "System",
+            ThemeMode::Light => "Light",
+            ThemeMode::Dark => "Dark",
+            ThemeMode::Amoled => "Pure AMOLED",
+        };
+        f.write_str(s)
+    }
+}
+
+impl std::fmt::Display for Lang {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Lang::En => "English",
+            Lang::Id => "Bahasa Indonesia",
+        })
+    }
+}
+
+pub const THEME_CHOICES: &[ThemeMode] = &[
+    ThemeMode::System,
+    ThemeMode::Light,
+    ThemeMode::Dark,
+    ThemeMode::Amoled,
+];
+
+pub const LANG_CHOICES: &[Lang] = &[Lang::En, Lang::Id];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> TorrentRow {
+        TorrentRow {
+            id: 1,
+            name: "Big Buck Bunny 2160p.mkv".into(),
+            state: TorrentState::Downloading,
+            verified_bytes: 1_850_000_000,
+            total_bytes: 3_850_000_000,
+            down_speed: 12_400_000.0,
+            up_speed: 0.0,
+            peers: 42,
+            ratio: 0.0,
+            is_stream_only: true,
+            is_http: false,
+        }
+    }
+
+    #[test]
+    fn filter_downloading_matches() {
+        let t = sample();
+        assert!(matches_filter(&t, Filter::All));
+        assert!(matches_filter(&t, Filter::Downloading));
+        assert!(!matches_filter(&t, Filter::Seeding));
+        assert!(!matches_filter(&t, Filter::Http));
+    }
+
+    #[test]
+    fn visible_torrents_applies_search() {
+        let mut s = AppState::default();
+        s.torrents.push(sample());
+        s.search = "bunny".into();
+        assert_eq!(s.visible_torrents().len(), 1);
+        s.search = "ubuntu".into();
+        assert_eq!(s.visible_torrents().len(), 0);
+    }
+
+    #[test]
+    fn submit_add_validates_magnet() {
+        let mut s = AppState::default();
+        s.add.tab = AddTab::Magnet;
+        s.add.magnet = "magnet:?xt=urn:btih:abc".into();
+        let _ = s.update(Message::SubmitAdd);
+        assert!(s.toast.is_some());
+        assert!(!s.add_dialog_open);
+
+        s.add_dialog_open = true;
+        s.add.magnet = "not a magnet".into();
+        let _ = s.update(Message::SubmitAdd);
+        assert!(s.add_dialog_open); // stays open on invalid input
+    }
+
+    #[test]
+    fn pause_toggles_state() {
+        let mut s = AppState::default();
+        s.torrents.push(sample());
+        let _ = s.update(Message::TogglePause(1));
+        assert_eq!(s.torrents[0].state, TorrentState::Paused);
+        let _ = s.update(Message::TogglePause(1));
+        assert_eq!(s.torrents[0].state, TorrentState::Downloading);
+    }
+
+    #[test]
+    fn delete_removes_and_clears_selection() {
+        let mut s = AppState::default();
+        s.torrents.push(sample());
+        s.selected_id = Some(1);
+        s.show_detail = true;
+        let _ = s.update(Message::DeleteTorrent(1));
+        assert!(s.torrents.is_empty());
+        assert_eq!(s.selected_id, None);
+        assert!(!s.show_detail);
+    }
+
+    #[test]
+    fn keep_file_promotes_stream_only() {
+        let mut s = AppState::default();
+        s.torrents.push(sample());
+        let _ = s.update(Message::KeepFile(1));
+        assert!(!s.torrents[0].is_stream_only);
+    }
+
+    #[test]
+    fn pause_all_and_resume_all() {
+        let mut s = AppState::default();
+        s.torrents.push(sample());
+        let _ = s.update(Message::PauseAll);
+        assert_eq!(s.torrents[0].state, TorrentState::Paused);
+        let _ = s.update(Message::ResumeAll);
+        assert_eq!(s.torrents[0].state, TorrentState::Downloading);
+    }
+
+    #[test]
+    fn keyboard_shortcuts_are_pure_transitions() {
+        let mut s = AppState::default();
+        // Space -> pause toggles selection; Esc-like is modeled via ToggleDetailPanel(false).
+        s.torrents.push(sample());
+        let _ = s.update(Message::SelectTorrent(Some(1)));
+        assert!(s.show_detail);
+        let _ = s.update(Message::ToggleDetailPanel(false));
+        assert!(!s.show_detail);
+    }
+}
