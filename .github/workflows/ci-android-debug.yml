@@ -38,29 +38,16 @@ jobs:
               echo "::error::PROBE $name: $versions"
             fi
           }
-          probe compose-bom "https://dl.google.com/dl/android/maven2/androidx/compose/compose-bom/maven-metadata.xml"
-          probe material3 "https://dl.google.com/dl/android/maven2/androidx/compose/material3/material3/maven-metadata.xml"
-          probe compose-ui "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui/maven-metadata.xml"
-          probe compose-ui-tooling "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-tooling/maven-metadata.xml"
-          probe icons-extended "https://dl.google.com/dl/android/maven2/androidx/compose/material/material-icons-extended/maven-metadata.xml"
-          probe agp "https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/maven-metadata.xml"
-          probe core-ktx "https://dl.google.com/dl/android/maven2/androidx/core/core-ktx/maven-metadata.xml"
-          probe splashscreen "https://dl.google.com/dl/android/maven2/androidx/core/core-splashscreen/maven-metadata.xml"
-          probe activity-compose "https://dl.google.com/dl/android/maven2/androidx/activity/activity-compose/maven-metadata.xml"
-          probe lifecycle "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-compose/maven-metadata.xml"
-          probe navigation-compose "https://dl.google.com/dl/android/maven2/androidx/navigation/navigation-compose/maven-metadata.xml"
           probe media3-exoplayer "https://dl.google.com/dl/android/maven2/androidx/media3/media3-exoplayer/maven-metadata.xml"
           probe media3-ui "https://dl.google.com/dl/android/maven2/androidx/media3/media3-ui/maven-metadata.xml"
           probe media3-ui-compose "https://dl.google.com/dl/android/maven2/androidx/media3/media3-ui-compose/maven-metadata.xml"
           probe media3-ui-compose-m3 "https://dl.google.com/dl/android/maven2/androidx/media3/media3-ui-compose-material3/maven-metadata.xml"
-          probe media3-session "https://dl.google.com/dl/android/maven2/androidx/media3/media3-session/maven-metadata.xml"
-          probe work-runtime "https://dl.google.com/dl/android/maven2/androidx/work/work-runtime-ktx/maven-metadata.xml"
+          probe navigation-compose "https://dl.google.com/dl/android/maven2/androidx/navigation/navigation-compose/maven-metadata.xml"
           probe kotlin-plugin "https://plugins.gradle.org/m2/org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/maven-metadata.xml"
           probe coil "https://repo.maven.apache.org/maven2/io/coil-kt/coil3/coil-compose/maven-metadata.xml"
-          probe jna "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/maven-metadata.xml"
           probe coroutines "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/maven-metadata.xml"
           probe serialization "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-json/maven-metadata.xml"
-          probe junit "https://repo.maven.apache.org/maven2/junit/junit/maven-metadata.xml"
+          probe work-runtime "https://dl.google.com/dl/android/maven2/androidx/work/work-runtime-ktx/maven-metadata.xml"
 
       - name: Use preinstalled Android SDK
         run: |
