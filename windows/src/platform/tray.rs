@@ -15,13 +15,7 @@ pub fn spawn_tray(tx: std::sync::mpsc::Sender<Message>) -> Result<(), String> {
     let pause = MenuItem::with_id("pause", "Pause All", true, None);
     let resume = MenuItem::with_id("resume", "Resume All", true, None);
     let quit = MenuItem::with_id("quit", "Quit", true, None);
-    for item in [
-        &open as &dyn IsMenuItem,
-        &add,
-        &pause,
-        &resume,
-        &quit,
-    ] {
+    for item in [&open as &dyn IsMenuItem, &add, &pause, &resume, &quit] {
         menu.append(item).map_err(|e| e.to_string())?;
     }
 

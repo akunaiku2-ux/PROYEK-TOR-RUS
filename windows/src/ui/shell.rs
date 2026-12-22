@@ -4,15 +4,13 @@
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use iced::keyboard::{self, key, Key};
-use iced::widget::{
-    button, column, container, row, scrollable, stack, text, text_input, Element,
-};
+use iced::keyboard::{self, Key, key};
+use iced::widget::{Element, button, column, container, row, scrollable, stack, text, text_input};
 use iced::{Alignment::Center, Element as El, Fill, Length, Subscription, Task as Command, Theme};
 
 use crate::platform;
 use crate::state::app_state::{AppState, Message};
-use crate::state::{bridge::EngineBridge, portable, View};
+use crate::state::{View, bridge::EngineBridge, portable};
 use crate::theme::palette::Palette;
 use crate::ui;
 
@@ -227,8 +225,11 @@ fn top_bar<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
     .width(Length::Fixed(320.0));
 
     let add_btn = button(
-        text(crate::state::i18n::t(state.lang, crate::state::i18n::TextKey::AddTorrent))
-            .color(pal.on_primary),
+        text(crate::state::i18n::t(
+            state.lang,
+            crate::state::i18n::TextKey::AddTorrent,
+        ))
+        .color(pal.on_primary),
     )
     .on_press(Message::ToggleAddDialog(true))
     .padding(ui::pad_inset(8.0, 16.0))
@@ -287,45 +288,49 @@ fn nav_rail<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
     for (view, key) in items {
         let selected = state.view == view || (view == View::Home && state.view == View::Onboarding);
         let label = crate::state::i18n::t(state.lang, key);
-        let btn = button(text(label).size(14).color(if selected { pal.on_primary } else { pal.on_surface }))
-            .on_press(Message::Navigate(view))
-            .width(Fill)
-            .padding(ui::pad_inset(10.0, 12.0))
-            .style(move |_t: &Theme, _s: iced::widget::button::Status| {
-                if selected {
-                    iced::widget::button::Style {
-                        background: Some(iced::Background::Color(pal.primary)),
-                        text_color: pal.on_primary,
-                        border: iced::Border {
-                            color: pal.primary,
-                            width: 0.0,
-                            radius: ui::RADIUS_SM.into(),
-                        },
-                        shadow: iced::Shadow {
-                            color: iced::Color::TRANSPARENT,
-                            offset: iced::Vector::new(0.0, 0.0),
-                            blur_radius: 0.0,
-                        },
-                        snap: false,
-                    }
-                } else {
-                    iced::widget::button::Style {
-                        background: None,
-                        text_color: pal.on_surface,
-                        border: iced::Border {
-                            color: iced::Color::TRANSPARENT,
-                            width: 0.0,
-                            radius: ui::RADIUS_SM.into(),
-                        },
-                        shadow: iced::Shadow {
-                            color: iced::Color::TRANSPARENT,
-                            offset: iced::Vector::new(0.0, 0.0),
-                            blur_radius: 0.0,
-                        },
-                        snap: false,
-                    }
+        let btn = button(text(label).size(14).color(if selected {
+            pal.on_primary
+        } else {
+            pal.on_surface
+        }))
+        .on_press(Message::Navigate(view))
+        .width(Fill)
+        .padding(ui::pad_inset(10.0, 12.0))
+        .style(move |_t: &Theme, _s: iced::widget::button::Status| {
+            if selected {
+                iced::widget::button::Style {
+                    background: Some(iced::Background::Color(pal.primary)),
+                    text_color: pal.on_primary,
+                    border: iced::Border {
+                        color: pal.primary,
+                        width: 0.0,
+                        radius: ui::RADIUS_SM.into(),
+                    },
+                    shadow: iced::Shadow {
+                        color: iced::Color::TRANSPARENT,
+                        offset: iced::Vector::new(0.0, 0.0),
+                        blur_radius: 0.0,
+                    },
+                    snap: false,
                 }
-            });
+            } else {
+                iced::widget::button::Style {
+                    background: None,
+                    text_color: pal.on_surface,
+                    border: iced::Border {
+                        color: iced::Color::TRANSPARENT,
+                        width: 0.0,
+                        radius: ui::RADIUS_SM.into(),
+                    },
+                    shadow: iced::Shadow {
+                        color: iced::Color::TRANSPARENT,
+                        offset: iced::Vector::new(0.0, 0.0),
+                        blur_radius: 0.0,
+                    },
+                    snap: false,
+                }
+            }
+        });
         rail = rail.push(btn);
     }
 
@@ -363,7 +368,9 @@ fn toast_layer<'a>(msg: &str, pal: Palette) -> Element<'a, Message> {
                 row![
                     text(msg.to_string()).size(13).color(pal.on_surface),
                     hspace_el(12.0),
-                    button("×").on_press(Message::DismissToast).padding(ui::pad_inset(2.0, 8.0)),
+                    button("×")
+                        .on_press(Message::DismissToast)
+                        .padding(ui::pad_inset(2.0, 8.0)),
                 ]
                 .align_y(Center),
             )

@@ -16,7 +16,7 @@ pub mod shell;
 
 use crate::state::app_state::{AppState, Message, TorrentState};
 use crate::theme::palette::Palette;
-use iced::widget::{container, text, Element};
+use iced::widget::{Element, container, text};
 use iced::{Background, Border, Color, Length, Padding, Shadow, Vector};
 
 // ---------------------------------------------------------------------------
@@ -109,17 +109,26 @@ pub fn flat() -> container::Style {
 
 /// Section heading.
 pub fn h2<'a>(content: impl ToString, pal: Palette) -> Element<'a, Message> {
-    text(content.to_string()).size(18).color(pal.on_surface).into()
+    text(content.to_string())
+        .size(18)
+        .color(pal.on_surface)
+        .into()
 }
 
 /// Body text.
 pub fn body<'a>(content: impl ToString, pal: Palette) -> Element<'a, Message> {
-    text(content.to_string()).size(14).color(pal.on_surface).into()
+    text(content.to_string())
+        .size(14)
+        .color(pal.on_surface)
+        .into()
 }
 
 /// Secondary/label text.
 pub fn label<'a>(content: impl ToString, pal: Palette) -> Element<'a, Message> {
-    text(content.to_string()).size(12).color(pal.on_surface_variant).into()
+    text(content.to_string())
+        .size(12)
+        .color(pal.on_surface_variant)
+        .into()
 }
 
 /// Small colored pill badge (state chips, permission badges, priority).
@@ -141,13 +150,29 @@ pub fn badge<'a>(content: impl ToString, fg: Color, bg: Color) -> Element<'a, Me
 }
 
 /// State badge for a torrent row.
-pub fn state_badge(state: TorrentState, lang: crate::state::i18n::Lang, pal: Palette) -> Element<'static, Message> {
-    use crate::state::i18n::{t, TextKey};
+pub fn state_badge(
+    state: TorrentState,
+    lang: crate::state::i18n::Lang,
+    pal: Palette,
+) -> Element<'static, Message> {
+    use crate::state::i18n::{TextKey, t};
     match state {
-        TorrentState::Downloading => badge(t(lang, TextKey::FilterDownloading), pal.on_primary, pal.primary),
-        TorrentState::Streaming => badge(t(lang, TextKey::FilterStreaming), Color::WHITE, pal.streaming),
+        TorrentState::Downloading => badge(
+            t(lang, TextKey::FilterDownloading),
+            pal.on_primary,
+            pal.primary,
+        ),
+        TorrentState::Streaming => badge(
+            t(lang, TextKey::FilterStreaming),
+            Color::WHITE,
+            pal.streaming,
+        ),
         TorrentState::Seeding => badge(t(lang, TextKey::FilterSeeding), Color::WHITE, pal.complete),
-        TorrentState::Paused => badge(t(lang, TextKey::FilterPaused), pal.on_surface_variant, pal.surface_highest),
+        TorrentState::Paused => badge(
+            t(lang, TextKey::FilterPaused),
+            pal.on_surface_variant,
+            pal.surface_highest,
+        ),
         TorrentState::Error => badge(t(lang, TextKey::StateError), Color::WHITE, pal.error),
         TorrentState::Checking => badge(t(lang, TextKey::StateChecking), Color::WHITE, pal.warning),
     }

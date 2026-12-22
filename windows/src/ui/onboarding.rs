@@ -1,10 +1,10 @@
 //! First-run onboarding: Welcome → Mode → Permissions → done (UI spec §8.1).
 
-use iced::widget::{button, column, container, row, text, Element};
+use iced::widget::{Element, button, column, container, row, text};
 use iced::{Alignment::Center, Fill, Length, Theme};
 
-use crate::state::app_state::{AppState, Message, LANG_CHOICES};
-use crate::state::i18n::{t, TextKey};
+use crate::state::app_state::{AppState, LANG_CHOICES, Message};
+use crate::state::i18n::{TextKey, t};
 use crate::theme::palette::Palette;
 use crate::ui;
 
@@ -16,12 +16,8 @@ pub fn view<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
     };
 
     let lang_row = row![
-        iced::widget::pick_list(
-            LANG_CHOICES,
-            Some(state.settings.lang),
-            Message::SetLang
-        )
-        .width(Length::Fixed(190.0)),
+        iced::widget::pick_list(LANG_CHOICES, Some(state.settings.lang), Message::SetLang)
+            .width(Length::Fixed(190.0)),
     ]
     .align_y(Center);
 
@@ -75,7 +71,9 @@ fn welcome_page<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
             .size(28)
             .color(pal.on_surface),
         ui::vspace(12.0),
-        text(t(state.lang, TextKey::AppName)).size(20).color(pal.primary),
+        text(t(state.lang, TextKey::AppName))
+            .size(20)
+            .color(pal.primary),
         ui::vspace(8.0),
         ui::body(t(state.lang, TextKey::Tagline), pal),
         ui::vspace(16.0),
@@ -107,7 +105,11 @@ fn mode_page<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
     .into()
 }
 
-fn mode_card<'a>(title: &'static str, subtitle: &'static str, pal: Palette) -> Element<'a, Message> {
+fn mode_card<'a>(
+    title: &'static str,
+    subtitle: &'static str,
+    pal: Palette,
+) -> Element<'a, Message> {
     container(column![ui::body(title, pal), ui::label(subtitle, pal)].spacing(4))
         .padding(16)
         .width(Fill)
@@ -121,9 +123,24 @@ fn permissions_page<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Messag
             .size(22)
             .color(pal.on_surface),
         ui::vspace(16.0),
-        perm_row(t(state.lang, TextKey::PermNotifications), TextKey::Optional, state, pal),
-        perm_row(t(state.lang, TextKey::PermStorage), TextKey::Granted, state, pal),
-        perm_row(t(state.lang, TextKey::PermBattery), TextKey::Optional, state, pal),
+        perm_row(
+            t(state.lang, TextKey::PermNotifications),
+            TextKey::Optional,
+            state,
+            pal
+        ),
+        perm_row(
+            t(state.lang, TextKey::PermStorage),
+            TextKey::Granted,
+            state,
+            pal
+        ),
+        perm_row(
+            t(state.lang, TextKey::PermBattery),
+            TextKey::Optional,
+            state,
+            pal
+        ),
     ]
     .spacing(0)
     .into()

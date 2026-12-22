@@ -1,11 +1,11 @@
 //! Storage Cleaner: real on-disk category sizes and reclaim estimate (UI §8.2).
 
-use iced::widget::{button, column, container, row, text, Element};
+use iced::widget::{Element, button, column, container, row, text};
 use iced::{Alignment::Center, Fill, Theme};
 
 use crate::state::app_state::{AppState, Message};
 use crate::state::format;
-use crate::state::i18n::{t, TextKey};
+use crate::state::i18n::{TextKey, t};
 use crate::theme::palette::Palette;
 use crate::ui;
 
@@ -13,12 +13,21 @@ pub fn view<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
     let total: u64 = state.cleaner.categories.iter().map(|(_, s)| s).sum();
 
     let scan_btn = if state.cleaner.scanning {
-        button(text(t(state.lang, TextKey::Scanning)).size(13).color(pal.on_surface_variant)).padding(ui::pad_inset(8.0, 16.0))
+        button(
+            text(t(state.lang, TextKey::Scanning))
+                .size(13)
+                .color(pal.on_surface_variant),
+        )
+        .padding(ui::pad_inset(8.0, 16.0))
     } else {
-        button(text(t(state.lang, TextKey::Scan)).size(13).color(pal.on_primary))
-            .on_press(Message::ScanCleaner)
-            .padding(ui::pad_inset(8.0, 16.0))
-            .style(button::primary)
+        button(
+            text(t(state.lang, TextKey::Scan))
+                .size(13)
+                .color(pal.on_primary),
+        )
+        .on_press(Message::ScanCleaner)
+        .padding(ui::pad_inset(8.0, 16.0))
+        .style(button::primary)
     };
 
     let mut rows = column![].spacing(8);
@@ -55,7 +64,9 @@ pub fn view<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
         row![
             ui::body(t(state.lang, TextKey::Total), pal),
             iced::widget::space().width(Fill),
-            text(format::format_bytes(total)).size(16).color(pal.primary),
+            text(format::format_bytes(total))
+                .size(16)
+                .color(pal.primary),
         ]
         .align_y(Center),
     ]

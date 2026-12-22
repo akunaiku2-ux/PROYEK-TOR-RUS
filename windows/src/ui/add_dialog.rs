@@ -1,11 +1,11 @@
 //! Add Torrent dialog: Magnet / .torrent file / HTTP URL tabs, Stream-Only options,
 //! advanced settings preview (UI §8.2). Rendered as a modal layer over the shell.
 
-use iced::widget::{button, checkbox, column, container, row, text, text_input, toggler, Element};
+use iced::widget::{Element, button, checkbox, column, container, row, text, text_input, toggler};
 use iced::{Alignment::Center, Fill, Length, Theme};
 
 use crate::state::app_state::{AddTab, AppState, Message};
-use crate::state::i18n::{t, TextKey};
+use crate::state::i18n::{TextKey, t};
 use crate::theme::palette::Palette;
 use crate::ui;
 
@@ -89,24 +89,25 @@ fn dialog_body<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
     }
 
     let source: Element<'_, Message> = match state.add.tab {
-        AddTab::Magnet => text_input(
-            "magnet:?xt=urn:btih:…",
-            &state.add.magnet,
-        )
-        .on_input(Message::MagnetChanged)
-        .on_submit(Message::SubmitAdd)
-        .padding(10)
-        .width(Fill)
-        .into(),
+        AddTab::Magnet => text_input("magnet:?xt=urn:btih:…", &state.add.magnet)
+            .on_input(Message::MagnetChanged)
+            .on_submit(Message::SubmitAdd)
+            .padding(10)
+            .width(Fill)
+            .into(),
         AddTab::Torrent => row![
             text_input("path/to/file.torrent", &state.add.file_path)
                 .on_input(|_| Message::NoOp)
                 .padding(10)
                 .width(Fill),
-            button(text(t(state.lang, TextKey::OpenTorrent)).size(13).color(pal.on_primary))
-                .on_press(Message::PickFile)
-                .padding(ui::pad_inset(8.0, 14.0))
-                .style(button::primary),
+            button(
+                text(t(state.lang, TextKey::OpenTorrent))
+                    .size(13)
+                    .color(pal.on_primary)
+            )
+            .on_press(Message::PickFile)
+            .padding(ui::pad_inset(8.0, 14.0))
+            .style(button::primary),
         ]
         .spacing(8)
         .align_y(Center)

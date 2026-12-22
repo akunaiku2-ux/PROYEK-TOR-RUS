@@ -34,7 +34,12 @@ mod tests {
     #[test]
     fn detects_magnet_v1() {
         let c = classify_clipboard("magnet:?xt=urn:btih:ABC123&dn=Movie");
-        assert_eq!(c, Some(ClipTarget::Magnet("magnet:?xt=urn:btih:ABC123&dn=Movie".into())));
+        assert_eq!(
+            c,
+            Some(ClipTarget::Magnet(
+                "magnet:?xt=urn:btih:ABC123&dn=Movie".into()
+            ))
+        );
     }
 
     #[test]
@@ -45,8 +50,14 @@ mod tests {
 
     #[test]
     fn detects_http_and_https() {
-        assert!(matches!(classify_clipboard("https://example.com/file.torrent"), Some(ClipTarget::Http(_))));
-        assert!(matches!(classify_clipboard("http://127.0.0.1:8080/x"), Some(ClipTarget::Http(_))));
+        assert!(matches!(
+            classify_clipboard("https://example.com/file.torrent"),
+            Some(ClipTarget::Http(_))
+        ));
+        assert!(matches!(
+            classify_clipboard("http://127.0.0.1:8080/x"),
+            Some(ClipTarget::Http(_))
+        ));
     }
 
     #[test]

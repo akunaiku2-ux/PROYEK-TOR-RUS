@@ -1,12 +1,10 @@
 //! Settings: appearance, player, limits, config export/import and about (UI §8.2).
 
-use iced::widget::{
-    button, column, container, pick_list, row, text, text_input, toggler, Element,
-};
+use iced::widget::{Element, button, column, container, pick_list, row, text, text_input, toggler};
 use iced::{Alignment::Center, Fill, Length, Theme};
 
-use crate::state::app_state::{AppState, Message, LANG_CHOICES, THEME_CHOICES};
-use crate::state::i18n::{t, TextKey};
+use crate::state::app_state::{AppState, LANG_CHOICES, Message, THEME_CHOICES};
+use crate::state::i18n::{TextKey, t};
 use crate::theme::palette::Palette;
 use crate::ui;
 
@@ -53,8 +51,7 @@ fn appearance<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
             toggler(state.settings.keep_screen_on)
                 .label(t(state.lang, TextKey::KeepScreenOn))
                 .on_toggle(Message::ToggleKeepScreenOn),
-            toggler(state.settings.dynamic_color)
-                .label(t(state.lang, TextKey::DynamicColor)),
+            toggler(state.settings.dynamic_color).label(t(state.lang, TextKey::DynamicColor)),
         ]
         .spacing(10),
     )
@@ -77,10 +74,13 @@ fn player<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
             ui::vspace(10.0),
             ui::label(t(state.lang, TextKey::ExternalPlayer), pal),
             row![
-                text_input(t(state.lang, TextKey::ChoosePlayer), &state.settings.default_player)
-                    .on_input(Message::DefaultPlayerChanged)
-                    .padding(8)
-                    .width(Fill),
+                text_input(
+                    t(state.lang, TextKey::ChoosePlayer),
+                    &state.settings.default_player
+                )
+                .on_input(Message::DefaultPlayerChanged)
+                .padding(8)
+                .width(Fill),
                 button(text("…").color(pal.on_surface))
                     .on_press(Message::ChoosePlayer)
                     .padding(ui::pad_inset(8.0, 14.0)),
@@ -126,13 +126,21 @@ fn config<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
             ui::h2(t(state.lang, TextKey::ConfigLabel), pal),
             ui::vspace(10.0),
             row![
-                button(text(t(state.lang, TextKey::ExportConfig)).size(13).color(pal.on_primary))
-                    .on_press(Message::ExportConfig)
-                    .padding(ui::pad_inset(8.0, 16.0))
-                    .style(button::primary),
-                button(text(t(state.lang, TextKey::ImportConfig)).size(13).color(pal.on_surface))
-                    .on_press(Message::ImportConfig)
-                    .padding(ui::pad_inset(8.0, 16.0)),
+                button(
+                    text(t(state.lang, TextKey::ExportConfig))
+                        .size(13)
+                        .color(pal.on_primary)
+                )
+                .on_press(Message::ExportConfig)
+                .padding(ui::pad_inset(8.0, 16.0))
+                .style(button::primary),
+                button(
+                    text(t(state.lang, TextKey::ImportConfig))
+                        .size(13)
+                        .color(pal.on_surface)
+                )
+                .on_press(Message::ImportConfig)
+                .padding(ui::pad_inset(8.0, 16.0)),
             ]
             .spacing(8),
         ]

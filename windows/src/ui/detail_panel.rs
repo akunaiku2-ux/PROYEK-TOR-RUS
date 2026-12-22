@@ -3,13 +3,13 @@
 //! bitmap arrives with the engine session (core-ready); file priorities are real UI state.
 
 use iced::widget::{
-    button, column, container, pick_list, progress_bar, row, scrollable, text, Element,
+    Element, button, column, container, pick_list, progress_bar, row, scrollable, text,
 };
 use iced::{Alignment::Center, Fill, Length, Theme};
 
 use crate::state::app_state::{AppState, FilePriority, Message, TorrentRow};
 use crate::state::format;
-use crate::state::i18n::{t, Lang, TextKey};
+use crate::state::i18n::{Lang, TextKey, t};
 use crate::theme::palette::Palette;
 use crate::ui;
 
@@ -49,10 +49,7 @@ pub fn view<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
         row![
             ui::state_badge(t.state, state.lang, pal),
             iced::widget::space().width(Fill),
-            ui::label(
-                format::format_percent(t.verified_bytes, t.total_bytes),
-                pal,
-            ),
+            ui::label(format::format_percent(t.verified_bytes, t.total_bytes), pal,),
         ]
         .align_y(Center),
     ]
@@ -116,11 +113,7 @@ pub fn view<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
     .into()
 }
 
-fn overview_tab<'a>(
-    t: &TorrentRow,
-    state: &'a AppState,
-    pal: Palette,
-) -> Element<'a, Message> {
+fn overview_tab<'a>(t: &TorrentRow, state: &'a AppState, pal: Palette) -> Element<'a, Message> {
     let progress = progress_bar(0.0..=1.0, t.percent() as f32).style({
         move |_t: &Theme| iced::widget::progress_bar::Style {
             background: iced::Background::Color(pal.surface_highest),
@@ -136,10 +129,26 @@ fn overview_tab<'a>(
     column![
         progress,
         ui::vspace(12.0),
-        stat_row(t_label(state, TextKey::StatusDown), format::format_speed(t.down_speed), pal),
-        stat_row(t_label(state, TextKey::StatusUp), format::format_speed(t.up_speed), pal),
-        stat_row(t_label(state, TextKey::PeersLabel), t.peers.to_string(), pal),
-        stat_row(t_label(state, TextKey::RatioLabel), format::format_ratio(t.ratio), pal),
+        stat_row(
+            t_label(state, TextKey::StatusDown),
+            format::format_speed(t.down_speed),
+            pal
+        ),
+        stat_row(
+            t_label(state, TextKey::StatusUp),
+            format::format_speed(t.up_speed),
+            pal
+        ),
+        stat_row(
+            t_label(state, TextKey::PeersLabel),
+            t.peers.to_string(),
+            pal
+        ),
+        stat_row(
+            t_label(state, TextKey::RatioLabel),
+            format::format_ratio(t.ratio),
+            pal
+        ),
         stat_row(
             t_label(state, TextKey::SizeLabel),
             format!(
@@ -151,13 +160,21 @@ fn overview_tab<'a>(
         ),
         ui::vspace(12.0),
         row![
-            button(text(t_label(state, TextKey::Pause)).size(12).color(pal.on_surface))
-                .on_press(Message::TogglePause(t.id))
-                .padding(ui::pad_inset(6.0, 12.0)),
-            button(text(t_label(state, TextKey::Play)).size(12).color(pal.on_primary))
-                .on_press(Message::TogglePlay(t.id))
-                .padding(ui::pad_inset(6.0, 12.0))
-                .style(button::primary),
+            button(
+                text(t_label(state, TextKey::Pause))
+                    .size(12)
+                    .color(pal.on_surface)
+            )
+            .on_press(Message::TogglePause(t.id))
+            .padding(ui::pad_inset(6.0, 12.0)),
+            button(
+                text(t_label(state, TextKey::Play))
+                    .size(12)
+                    .color(pal.on_primary)
+            )
+            .on_press(Message::TogglePlay(t.id))
+            .padding(ui::pad_inset(6.0, 12.0))
+            .style(button::primary),
         ]
         .spacing(6),
         ui::vspace(12.0),
@@ -210,20 +227,28 @@ fn pieces_tab<'a>(t: &'a TorrentRow, lang: Lang, pal: Palette) -> Element<'a, Me
     }
 
     let legend = row![
-        ui::badge(t(lang, TextKey::PieceMissing), pal.on_surface_variant, pal.piece_missing),
-        ui::badge(t(lang, TextKey::PieceDownloading), iced::Color::WHITE, pal.piece_downloading),
-        ui::badge(t(lang, TextKey::PieceComplete), iced::Color::WHITE, pal.piece_complete),
+        ui::badge(
+            t(lang, TextKey::PieceMissing),
+            pal.on_surface_variant,
+            pal.piece_missing
+        ),
+        ui::badge(
+            t(lang, TextKey::PieceDownloading),
+            iced::Color::WHITE,
+            pal.piece_downloading
+        ),
+        ui::badge(
+            t(lang, TextKey::PieceComplete),
+            iced::Color::WHITE,
+            pal.piece_complete
+        ),
     ]
     .spacing(6);
 
     column![grid, ui::vspace(10.0), legend].spacing(0).into()
 }
 
-fn files_tab<'a>(
-    t: &'a TorrentRow,
-    state: &'a AppState,
-    pal: Palette,
-) -> Element<'a, Message> {
+fn files_tab<'a>(t: &'a TorrentRow, state: &'a AppState, pal: Palette) -> Element<'a, Message> {
     let priority = state
         .file_priorities
         .get(&(t.id, 0))
@@ -233,11 +258,9 @@ fn files_tab<'a>(
     let file_row = row![
         text(t.name.clone()).size(13).color(pal.on_surface),
         iced::widget::space().width(Fill),
-        pick_list(
-            PRIO_CHOICES.as_slice(),
-            Some(priority),
-            move |p| Message::SetFilePriority(t.id, 0, p),
-        )
+        pick_list(PRIO_CHOICES.as_slice(), Some(priority), move |p| {
+            Message::SetFilePriority(t.id, 0, p)
+        },)
         .width(Length::Fixed(110.0)),
     ]
     .align_y(Center);
@@ -249,10 +272,18 @@ fn files_tab<'a>(
             .style(move |_t: &Theme| ui::surface(pal, ui::RADIUS_SM)),
         ui::vspace(8.0),
         row![
-            button(text(t_label(state, TextKey::SelectAll)).size(12).color(pal.on_surface))
-                .padding(ui::pad_inset(6.0, 12.0)),
-            button(text(t_label(state, TextKey::SelectVideoOnly)).size(12).color(pal.on_surface))
-                .padding(ui::pad_inset(6.0, 12.0)),
+            button(
+                text(t_label(state, TextKey::SelectAll))
+                    .size(12)
+                    .color(pal.on_surface)
+            )
+            .padding(ui::pad_inset(6.0, 12.0)),
+            button(
+                text(t_label(state, TextKey::SelectVideoOnly))
+                    .size(12)
+                    .color(pal.on_surface)
+            )
+            .padding(ui::pad_inset(6.0, 12.0)),
         ]
         .spacing(6),
     ]

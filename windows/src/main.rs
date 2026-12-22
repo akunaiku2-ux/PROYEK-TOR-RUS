@@ -11,7 +11,7 @@
 
 use alirin::platform;
 use alirin::state::bridge::EngineBridge;
-use alirin::state::i18n::{all_keys, t, Lang};
+use alirin::state::i18n::{Lang, all_keys, t};
 use alirin::state::portable;
 
 fn main() -> iced::Result {
@@ -106,7 +106,10 @@ fn self_check() -> i32 {
         }
     }
     if missing == 0 {
-        alirin::print_line(&format!("[ok] i18n parity: {} keys EN/ID", all_keys().len()));
+        alirin::print_line(&format!(
+            "[ok] i18n parity: {} keys EN/ID",
+            all_keys().len()
+        ));
     } else {
         alirin::print_line(&format!(
             "[fail] i18n parity: {missing} keys missing a translation"

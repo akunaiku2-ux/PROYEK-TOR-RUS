@@ -218,14 +218,17 @@ impl AppState {
     }
 
     pub fn selected(&self) -> Option<&TorrentRow> {
-        self.selected_id.and_then(|id| self.torrents.iter().find(|t| t.id == id))
+        self.selected_id
+            .and_then(|id| self.torrents.iter().find(|t| t.id == id))
     }
 }
 
 pub fn matches_filter(t: &TorrentRow, f: Filter) -> bool {
     match f {
         Filter::All => true,
-        Filter::Downloading => t.state == TorrentState::Downloading || t.state == TorrentState::Checking,
+        Filter::Downloading => {
+            t.state == TorrentState::Downloading || t.state == TorrentState::Checking
+        }
         Filter::Streaming => t.state == TorrentState::Streaming,
         Filter::Seeding => t.state == TorrentState::Seeding,
         Filter::Paused => t.state == TorrentState::Paused || t.state == TorrentState::Error,
@@ -447,11 +450,9 @@ impl AppState {
                 self.show_detail = !self.show_detail;
                 Command::none()
             }
-            Message::ClipboardPaste => {
-                Command::perform(read_clipboard(), Message::ClipboardText)
-            }
+            Message::ClipboardPaste => Command::perform(read_clipboard(), Message::ClipboardText),
             Message::ClipboardText(text) => {
-                use crate::platform::clipboard::{classify_clipboard, ClipTarget};
+                use crate::platform::clipboard::{ClipTarget, classify_clipboard};
                 match classify_clipboard(&text) {
                     Some(ClipTarget::Magnet(_)) | Some(ClipTarget::Http(_)) => {
                         self.add = AddDialogState::default();
@@ -784,8 +785,7 @@ async fn import_config(
             return Err("Import failed: app paths unavailable".to_string());
         };
         let target = paths.root_dir.join("alirin-config.ini");
-        let text = std::fs::read_to_string(&target)
-            .map_err(|e| format!("Import failed: {e}"))?;
+        let text = std::fs::read_to_string(&target).map_err(|e| format!("Import failed: {e}"))?;
         settings_from_ini(&text)
     })
     .await

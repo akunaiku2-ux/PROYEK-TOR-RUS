@@ -11,7 +11,10 @@ fn main() {
         if icon.exists() {
             res.set_icon_file(icon.to_str().unwrap());
         }
-        res.set("FileDescription", "Alirin — torrent, magnet & streaming (pure Rust)");
+        res.set(
+            "FileDescription",
+            "Alirin — torrent, magnet & streaming (pure Rust)",
+        );
         res.set("ProductName", "Alirin");
         res.set("LegalCopyright", "Apache-2.0");
         res.set_version_info(winresource::VersionInfo::PRODUCTVERSION, 0x01000000);

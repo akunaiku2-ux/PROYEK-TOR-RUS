@@ -89,7 +89,13 @@ mod tests {
     fn portable_marker_enables_data_dir() {
         let exe = temp_root();
         fs::write(exe.join("portable.mode"), b"").unwrap();
-        let p = resolve_app_paths(&exe, &exe.join("roam"), &exe.join("local"), &exe.join("dl"), "Alirin");
+        let p = resolve_app_paths(
+            &exe,
+            &exe.join("roam"),
+            &exe.join("local"),
+            &exe.join("dl"),
+            "Alirin",
+        );
         assert!(p.is_portable);
         assert_eq!(p.root_dir, exe.join("data"));
         assert_eq!(p.db_dir, exe.join("data/db"));
@@ -100,7 +106,13 @@ mod tests {
     fn portable_data_dir_enables_portable() {
         let exe = temp_root();
         fs::create_dir_all(exe.join("data")).unwrap();
-        let p = resolve_app_paths(&exe, &exe.join("roam"), &exe.join("local"), &exe.join("dl"), "Alirin");
+        let p = resolve_app_paths(
+            &exe,
+            &exe.join("roam"),
+            &exe.join("local"),
+            &exe.join("dl"),
+            "Alirin",
+        );
         assert!(p.is_portable);
         let _ = fs::remove_dir_all(&exe);
     }
@@ -127,7 +139,13 @@ mod tests {
     fn ensure_dirs_creates_tree() {
         let exe = temp_root();
         fs::write(exe.join("portable.mode"), b"").unwrap();
-        let p = resolve_app_paths(&exe, &exe.join("roam"), &exe.join("local"), &exe.join("dl"), "Alirin");
+        let p = resolve_app_paths(
+            &exe,
+            &exe.join("roam"),
+            &exe.join("local"),
+            &exe.join("dl"),
+            "Alirin",
+        );
         ensure_dirs(&p).unwrap();
         assert!(p.db_dir.exists());
         assert!(p.cache_dir.exists());

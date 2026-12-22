@@ -60,7 +60,10 @@ pub fn launch_for(torrent_id: u64) -> Result<String, String> {
         .map_err(|e| format!("failed to start {}: {e}", player.display()))?;
     Ok(format!(
         "Launched {} for torrent #{torrent_id}",
-        player.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+        player
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default()
     ))
 }
 

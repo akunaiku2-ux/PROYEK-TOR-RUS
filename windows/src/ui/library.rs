@@ -1,20 +1,16 @@
 //! Library: Continue Watching (Stream-Only cache) and Completed downloads (UI §8.2).
 
-use iced::widget::{button, column, container, row, text, Element};
+use iced::widget::{Element, button, column, container, row, text};
 use iced::{Alignment::Center, Fill, Theme};
 
 use crate::state::app_state::{AppState, Message};
 use crate::state::format;
-use crate::state::i18n::{t, TextKey};
+use crate::state::i18n::{TextKey, t};
 use crate::theme::palette::Palette;
 use crate::ui;
 
 pub fn view<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
-    let continuing: Vec<_> = state
-        .torrents
-        .iter()
-        .filter(|t| t.is_stream_only)
-        .collect();
+    let continuing: Vec<_> = state.torrents.iter().filter(|t| t.is_stream_only).collect();
     let completed: Vec<_> = state
         .torrents
         .iter()
@@ -68,26 +64,42 @@ fn library_row<'a>(
 ) -> Element<'a, Message> {
     let actions: Element<'_, Message> = if stream_only {
         row![
-            button(text(t_label(state, TextKey::StreamNow)).size(12).color(pal.on_primary))
-                .on_press(Message::TogglePlay(t.id))
-                .padding(ui::pad_inset(6.0, 12.0))
-                .style(button::primary),
-            button(text(t_label(state, TextKey::Keep)).size(12).color(pal.on_surface))
-                .on_press(Message::KeepFile(t.id))
-                .padding(ui::pad_inset(6.0, 12.0)),
+            button(
+                text(t_label(state, TextKey::StreamNow))
+                    .size(12)
+                    .color(pal.on_primary)
+            )
+            .on_press(Message::TogglePlay(t.id))
+            .padding(ui::pad_inset(6.0, 12.0))
+            .style(button::primary),
+            button(
+                text(t_label(state, TextKey::Keep))
+                    .size(12)
+                    .color(pal.on_surface)
+            )
+            .on_press(Message::KeepFile(t.id))
+            .padding(ui::pad_inset(6.0, 12.0)),
         ]
         .spacing(6)
         .align_y(Center)
         .into()
     } else {
         row![
-            button(text(t_label(state, TextKey::Play)).size(12).color(pal.on_primary))
-                .on_press(Message::TogglePlay(t.id))
-                .padding(ui::pad_inset(6.0, 12.0))
-                .style(button::primary),
-            button(text(t_label(state, TextKey::Delete)).size(12).color(pal.error))
-                .on_press(Message::DeleteTorrent(t.id))
-                .padding(ui::pad_inset(6.0, 12.0)),
+            button(
+                text(t_label(state, TextKey::Play))
+                    .size(12)
+                    .color(pal.on_primary)
+            )
+            .on_press(Message::TogglePlay(t.id))
+            .padding(ui::pad_inset(6.0, 12.0))
+            .style(button::primary),
+            button(
+                text(t_label(state, TextKey::Delete))
+                    .size(12)
+                    .color(pal.error)
+            )
+            .on_press(Message::DeleteTorrent(t.id))
+            .padding(ui::pad_inset(6.0, 12.0)),
         ]
         .spacing(6)
         .align_y(Center)

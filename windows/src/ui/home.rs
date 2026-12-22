@@ -1,11 +1,11 @@
 //! Home: torrent list with filter chips, per-row actions and empty/loading states (UI §8.2).
 
-use iced::widget::{button, column, container, progress_bar, row, text, Element};
+use iced::widget::{Element, button, column, container, progress_bar, row, text};
 use iced::{Alignment::Center, Fill, Theme};
 
 use crate::state::app_state::{AppState, Filter, Message, TorrentRow, TorrentState};
 use crate::state::format;
-use crate::state::i18n::{t, TextKey};
+use crate::state::i18n::{TextKey, t};
 use crate::theme::palette::Palette;
 use crate::ui;
 
@@ -81,12 +81,10 @@ fn empty_state<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
             ui::vspace(6.0),
             ui::label(t(state.lang, TextKey::EmptySubtitle), pal),
             ui::vspace(16.0),
-            button(
-                text(t(state.lang, TextKey::PasteMagnet)).color(pal.on_primary),
-            )
-            .on_press(Message::ClipboardPaste)
-            .padding(ui::pad_inset(8.0, 16.0))
-            .style(button::primary),
+            button(text(t(state.lang, TextKey::PasteMagnet)).color(pal.on_primary),)
+                .on_press(Message::ClipboardPaste)
+                .padding(ui::pad_inset(8.0, 16.0))
+                .style(button::primary),
         ]
         .align_x(Center),
     )
@@ -132,16 +130,28 @@ fn torrent_row<'a>(t: &TorrentRow, state: &'a AppState, pal: Palette) -> Element
     );
 
     let actions = row![
-        button(text(t_label(state, TextKey::Pause)).size(12).color(pal.on_surface))
-            .on_press(Message::TogglePause(t.id))
-            .padding(ui::pad_inset(6.0, 10.0)),
-        button(text(t_label(state, TextKey::Play)).size(12).color(pal.on_primary))
-            .on_press(Message::TogglePlay(t.id))
-            .padding(ui::pad_inset(6.0, 10.0))
-            .style(button::primary),
-        button(text(t_label(state, TextKey::Delete)).size(12).color(pal.error))
-            .on_press(Message::DeleteTorrent(t.id))
-            .padding(ui::pad_inset(6.0, 10.0)),
+        button(
+            text(t_label(state, TextKey::Pause))
+                .size(12)
+                .color(pal.on_surface)
+        )
+        .on_press(Message::TogglePause(t.id))
+        .padding(ui::pad_inset(6.0, 10.0)),
+        button(
+            text(t_label(state, TextKey::Play))
+                .size(12)
+                .color(pal.on_primary)
+        )
+        .on_press(Message::TogglePlay(t.id))
+        .padding(ui::pad_inset(6.0, 10.0))
+        .style(button::primary),
+        button(
+            text(t_label(state, TextKey::Delete))
+                .size(12)
+                .color(pal.error)
+        )
+        .on_press(Message::DeleteTorrent(t.id))
+        .padding(ui::pad_inset(6.0, 10.0)),
     ]
     .spacing(6)
     .align_y(Center);
@@ -152,7 +162,11 @@ fn torrent_row<'a>(t: &TorrentRow, state: &'a AppState, pal: Palette) -> Element
             iced::widget::space().width(Fill),
             ui::state_badge(t.state, state.lang, pal),
             if t.is_stream_only {
-                ui::badge(t_label(state, TextKey::StreamOnlyBadge), pal.on_primary, pal.streaming)
+                ui::badge(
+                    t_label(state, TextKey::StreamOnlyBadge),
+                    pal.on_primary,
+                    pal.streaming,
+                )
             } else if t.is_http {
                 ui::badge("HTTP", pal.on_primary, pal.primary)
             } else {
