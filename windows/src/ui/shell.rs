@@ -103,9 +103,9 @@ impl App {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let add_open = self.state.add_dialog_open;
-        let detail_open = self.state.show_detail;
-        let keys = keyboard::listen().filter_map(move |event| {
+        // iced 0.14 requires map/filter_map subscription closures to be non-capturing (ZST):
+        // key handling is emitted as intents and resolved statefully in the reducer.
+        let keys = keyboard::listen().filter_map(|event| {
             let keyboard::Event::KeyPressed {
                 key,
                 modifiers,
@@ -136,15 +136,7 @@ impl App {
                 Key::Named(key::Named::Space) => Some(Message::SpacePressed),
                 Key::Named(key::Named::Enter) => Some(Message::EnterPressed),
                 Key::Named(key::Named::Delete) => Some(Message::DeletePressed),
-                Key::Named(key::Named::Escape) => {
-                    if add_open {
-                        Some(Message::ToggleAddDialog(false))
-                    } else if detail_open {
-                        Some(Message::ToggleDetailPanel(false))
-                    } else {
-                        None
-                    }
-                }
+                Key::Named(key::Named::Escape) => Some(Message::EscapePressed),
                 _ => None,
             }
         });

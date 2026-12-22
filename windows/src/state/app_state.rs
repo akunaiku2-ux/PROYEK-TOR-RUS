@@ -266,6 +266,7 @@ pub enum Message {
     SpacePressed,
     EnterPressed,
     DeletePressed,
+    EscapePressed,
     ToggleDetail,
     ClipboardPaste,
     ClipboardText(String),
@@ -445,6 +446,15 @@ impl AppState {
             Message::DeletePressed => {
                 if let Some(id) = self.selected_id {
                     self.update(Message::DeleteTorrent(id))
+                } else {
+                    Command::none()
+                }
+            }
+            Message::EscapePressed => {
+                if self.add_dialog_open {
+                    self.update(Message::ToggleAddDialog(false))
+                } else if self.show_detail {
+                    self.update(Message::ToggleDetailPanel(false))
                 } else {
                     Command::none()
                 }
