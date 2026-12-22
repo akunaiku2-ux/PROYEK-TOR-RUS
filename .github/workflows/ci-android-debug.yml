@@ -86,11 +86,11 @@ jobs:
             echo '```'
             echo "</details>"
           } > report.md
+          LC_ALL=C tr -cd '\11\12\15\40-\176' < report.md > report-clean.md
+          cat report-clean.md >> "$GITHUB_STEP_SUMMARY"
           if [ -n "${{ github.event.pull_request.number }}" ]; then
             gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" \
-              -f body="$(cat report.md)" > /dev/null
-          else
-            cat report.md >> "$GITHUB_STEP_SUMMARY"
+              -f body="$(cat report-clean.md)" > /dev/null || echo "comment post failed; report is in the step summary"
           fi
         env:
           GH_TOKEN: ${{ github.token }}
