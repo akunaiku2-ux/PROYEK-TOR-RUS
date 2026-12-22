@@ -1,0 +1,9 @@
+[toolchain]
+# Mirror of rust/rust-toolchain.toml (ADR-0004 / Status Board). Exact pin required for parity.
+# Rust 1.100.1 (released 2026-11-27) is the project-wide stable.
+# NOTE: Rust 1.100.x tightens the never-type (`!`) fallback under Edition 2024 — code must not
+# rely on the old `()`-fallback behaviour. We compile cleanly with `!` already a full type.
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-pc-windows-msvc"]
+profile = "minimal"

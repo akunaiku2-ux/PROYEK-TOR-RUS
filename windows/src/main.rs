@@ -1,0 +1,136 @@
+//! Alirin — Windows entry point (100% Pure Rust portable, ADR-0100/0101).
+//!
+//! CLI:
+//!   Alirin --version     → print app + engine versions (headless smoke, used by CI)
+//!   Alirin --self-check  → verify paths, engine facade and EN/ID i18n parity; exit 0/1
+//!   Alirin               → GUI (single-instance, tray on close)
+
+// No black CMD window on normal launches (master prompt §8.6); CLI output still reaches
+// inherited pipes/handles in CI, and `print_line` never panics on a missing std handle.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use alirin::platform;
+use alirin::state::bridge::EngineBridge;
+use alirin::state::i18n::{all_keys, t, Lang};
+use alirin::state::portable;
+
+fn main() -> iced::Result {
+    let args: Vec<String> = std::env::args().collect();
+
+    if args.iter().any(|a| a == "--version") {
+        alirin::print_line(&format!(
+            "Alirin {} (torrent-core {})",
+            alirin::app_version(),
+            engine_version_best_effort()
+        ));
+        return Ok(());
+    }
+
+    if args.iter().any(|a| a == "--self-check") {
+        std::process::exit(self_check());
+    }
+
+    // Single-instance gate (UI spec §8.5): a second launch exits immediately.
+    let _single_instance = match platform::single_instance::SingleInstance::acquire() {
+        Some(guard) => guard,
+        None => {
+            alirin::eprint_line("Alirin is already running — exiting this instance");
+            return Ok(());
+        }
+    };
+
+    // Tray menu -> app messages.
+    let (tx, rx) = std::sync::mpsc::channel();
+    if let Err(e) = platform::tray::spawn_tray(tx) {
+        alirin::eprint_line(&format!("alirin: tray unavailable: {e}"));
+    }
+
+    alirin::ui::shell::run(Some(rx))
+}
+
+fn engine_version_best_effort() -> String {
+    let dir = std::env::temp_dir().join(format!("alirin-version-{}", std::process::id()));
+    let result = EngineBridge::new(&dir).map(|b| b.version().to_string());
+    let _ = std::fs::remove_dir_all(&dir);
+    result.unwrap_or_else(|_| "unavailable".to_string())
+}
+
+/// Headless self-check used by CI smoke tests and the Support screen parity check.
+fn self_check() -> i32 {
+    let mut failures = 0u32;
+
+    // 1. Portable path resolution + directory creation.
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_default();
+    let base = directories::BaseDirs::new();
+    let roaming = base
+        .as_ref()
+        .map(|b| b.config_dir().to_path_buf())
+        .unwrap_or_else(std::env::temp_dir);
+    let cache = base
+        .as_ref()
+        .map(|b| b.cache_dir().to_path_buf())
+        .unwrap_or_else(std::env::temp_dir);
+    let downloads = directories::UserDirs::new()
+        .and_then(|u| u.download_dir().map(|d| d.to_path_buf()))
+        .unwrap_or_else(std::env::temp_dir);
+    let paths =
+        portable::resolve_app_paths(&exe_dir, &roaming, &cache, &downloads, alirin::APP_NAME);
+    match portable::ensure_dirs(&paths) {
+        Ok(()) => alirin::print_line(&format!(
+            "[ok] app dirs ready (portable={})",
+            paths.is_portable
+        )),
+        Err(e) => {
+            alirin::print_line(&format!("[fail] app dirs: {e}"));
+            failures += 1;
+        }
+    }
+
+    // 2. Engine facade config validation (real torrent-core, never a mock).
+    match EngineBridge::new(&paths.db_dir) {
+        Ok(b) => alirin::print_line(&format!("[ok] engine facade: {}", b.version())),
+        Err(e) => {
+            alirin::print_line(&format!("[fail] engine facade: {e}"));
+            failures += 1;
+        }
+    }
+
+    // 3. EN/ID i18n parity: every key must resolve to non-empty text in both languages.
+    let mut missing = 0u32;
+    for &key in all_keys() {
+        if t(Lang::En, key).is_empty() || t(Lang::Id, key).is_empty() {
+            missing += 1;
+        }
+    }
+    if missing == 0 {
+        alirin::print_line(&format!("[ok] i18n parity: {} keys EN/ID", all_keys().len()));
+    } else {
+        alirin::print_line(&format!(
+            "[fail] i18n parity: {missing} keys missing a translation"
+        ));
+        failures += 1;
+    }
+
+    // 4. Brand constants.
+    if alirin::APP_NAME == "Alirin" && alirin::APP_ID == "id.alirin.torrent" {
+        alirin::print_line(&format!(
+            "[ok] brand: {} ({})",
+            alirin::APP_NAME,
+            alirin::APP_ID
+        ));
+    } else {
+        alirin::print_line("[fail] brand constants");
+        failures += 1;
+    }
+
+    if failures == 0 {
+        alirin::print_line("SELF-CHECK OK");
+        0
+    } else {
+        alirin::print_line(&format!("SELF-CHECK FAILED ({failures} checks)"));
+        1
+    }
+}
