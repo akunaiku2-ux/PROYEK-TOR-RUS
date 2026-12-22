@@ -20,8 +20,11 @@ trap 'rm -rf "$TMP"' EXIT
 curl -fsSL -o "$TMP/rqbit.tar.gz" "https://codeload.github.com/anefzaoui/rqbit/tar.gz/$REV"
 echo "$SHA256  $TMP/rqbit.tar.gz" | sha256sum -c -
 
+# The tarball has symlinks (README/LICENSE aliases). Windows runners cannot create them without
+# privileges, and none of them is needed to build the crates, so they are skipped.
+tar -tvzf "$TMP/rqbit.tar.gz" | awk '$1 ~ /^l/ { print $6 }' > "$TMP/symlinks.txt"
 mkdir -p "$TMP/x"
-tar xzf "$TMP/rqbit.tar.gz" -C "$TMP/x"
+tar xzf "$TMP/rqbit.tar.gz" -C "$TMP/x" --exclude-from="$TMP/symlinks.txt"
 rm -rf "$DEST"
 mkdir -p "$ROOT/third_party"
 mv "$TMP/x/rqbit-$REV" "$DEST"
