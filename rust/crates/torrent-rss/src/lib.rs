@@ -203,9 +203,7 @@ fn parse_document(src: &str) -> Result<Node, RssError> {
     if stack.len() != 1 {
         return Err(RssError::Malformed("unclosed element"));
     }
-    stack
-        .pop()
-        .ok_or(RssError::Malformed("empty document"))
+    stack.pop().ok_or(RssError::Malformed("empty document"))
 }
 
 /// Index of the `>` that closes the tag starting at `s[0] == '<'`, ignoring quoted attributes.
@@ -401,6 +399,10 @@ pub struct FilterRule {
     max_size_bytes: Option<u64>,
 }
 
+fn title_matches(pattern: &Option<Regex>, title: &str) -> bool {
+    pattern.as_ref().is_some_and(|re| re.is_match(title))
+}
+
 fn compile_pattern(pattern: Option<&str>) -> Result<Option<Regex>, RssError> {
     pattern
         .filter(|p| !p.is_empty())
@@ -431,10 +433,10 @@ impl FilterRule {
 
     /// Title patterns are case-insensitive. A size window needs the item to report a size.
     pub fn matches(&self, item: &FeedItem) -> bool {
-        if self.include.as_ref().is_some_and(|re| !re.is_match(&item.title)) {
+        if self.include.is_some() && !title_matches(&self.include, &item.title) {
             return false;
         }
-        if self.exclude.as_ref().is_some_and(|re| re.is_match(&item.title)) {
+        if title_matches(&self.exclude, &item.title) {
             return false;
         }
         if self.min_size_bytes.is_some() || self.max_size_bytes.is_some() {
@@ -533,7 +535,10 @@ mod tests {
             first.info_hash_hex.as_deref(),
             Some("0123456789abcdef0123456789abcdef01234567")
         );
-        assert_eq!(first.pub_date.as_deref(), Some("Mon, 01 Jan 2026 00:00:00 +0000"));
+        assert_eq!(
+            first.pub_date.as_deref(),
+            Some("Mon, 01 Jan 2026 00:00:00 +0000")
+        );
         let second = &items[1];
         assert_eq!(second.title, "Show &amp; more <raw>");
         assert_eq!(second.size_bytes, Some(700));
@@ -550,7 +555,10 @@ mod tests {
         let entry = &items[0];
         assert_eq!(entry.guid, "tag:x:2");
         assert_eq!(entry.link.as_deref(), Some("https://ex.org/2"));
-        assert_eq!(entry.enclosure_url.as_deref(), Some("https://ex.org/2.torrent"));
+        assert_eq!(
+            entry.enclosure_url.as_deref(),
+            Some("https://ex.org/2.torrent")
+        );
         assert_eq!(entry.size_bytes, Some(42));
         assert_eq!(entry.pub_date.as_deref(), Some("2026-01-02T00:00:00Z"));
     }
@@ -569,7 +577,10 @@ mod tests {
 
     #[test]
     fn rejects_documents_that_are_not_feeds() {
-        assert!(matches!(parse_feed(b"<html><body></body></html>"), Err(RssError::Malformed(_))));
+        assert!(matches!(
+            parse_feed(b"<html><body></body></html>"),
+            Err(RssError::Malformed(_))
+        ));
         assert!(parse_feed(b"<rss><channel><item><title>x</title>").is_err());
     }
 
