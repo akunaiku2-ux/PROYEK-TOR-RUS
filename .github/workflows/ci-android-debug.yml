@@ -60,15 +60,8 @@ jobs:
           "$MANAGER" "platforms;android-37" "build-tools;37.0.0" > /tmp/sdk.log 2>&1
           set -e
           if [ ! -d "$SDK/platforms/android-37" ]; then
-            echo "::error::sdkmanager failed; probing repository manifests for android-37"
-            for n in 1 2 3 4 5; do
-              CODE=$(curl -s -o /tmp/repo$n.xml -w "%{http_code}" --max-time 60 "https://dl.google.com/android/repository/repository2-$n.xml")
-              SIZE=$(wc -c < /tmp/repo$n.xml 2>/dev/null || echo 0)
-              PLATS=$(grep -o 'path="platforms;android-[^"]*"' /tmp/repo$n.xml 2>/dev/null | sort -u | tr '\n' ' ' | head -c 800)
-              HAS37=$(grep -c 'platforms;android-37' /tmp/repo$n.xml 2>/dev/null || echo 0)
-              echo "::error::REPO$n http=$CODE size=$SIZE has37=$HAS37 plats: $PLATS"
-            done
-            exit 1
+            echo "::error::sdkmanager failed; fetching platform package directly from repository2-3.xml"
+            python3 .github/scripts/fetch_android_platform.py 37 "$SDK"
           fi
           if [ ! -d "$SDK/platforms/android-37" ]; then
             echo "::error::android-37 platform missing after install; sdk.log follows"
