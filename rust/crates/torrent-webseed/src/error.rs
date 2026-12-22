@@ -1,0 +1,31 @@
+use std::net::IpAddr;
+
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum WebSeedError {
+    #[error("invalid URL: {0}")]
+    Parse(#[from] url::ParseError),
+    #[error("scheme {0} is not allowed (http or https only)")]
+    DisallowedScheme(String),
+    #[error("URL must not embed credentials")]
+    EmbeddedCredentialsForbidden,
+    #[error("URL has no host")]
+    MissingHost,
+    #[error("URL has no port and no default for its scheme")]
+    MissingPort,
+    #[error("DNS returned no addresses for {0}")]
+    DnsResolutionEmpty(String),
+    #[error("address {0} is not publicly routable")]
+    SsrfBlockedIp(IpAddr),
+    #[error("too many redirects (limit is 5)")]
+    TooManyRedirects,
+    #[error("multi-file web seed URL must end with '/'")]
+    MultiFileNeedsTrailingSlash,
+    #[error("URL cannot be used as a base for paths")]
+    CannotBeABase,
+    #[error("unsafe path component in torrent file list")]
+    UnsafeComponent,
+    #[error("network error: {0}")]
+    Io(#[from] std::io::Error),
+}

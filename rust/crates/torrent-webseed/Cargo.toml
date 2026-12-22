@@ -9,3 +9,9 @@ description = "BEP 19 web seeds and the anti-SSRF guard (BAB 8)."
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[dependencies]
+percent-encoding = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["net", "macros", "rt", "time"] }
+url = "2"
