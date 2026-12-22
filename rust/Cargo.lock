@@ -3387,6 +3387,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "torrent-db",
+ "torrent-http",
  "torrent-stream",
  "torrent-webseed",
  "url",
