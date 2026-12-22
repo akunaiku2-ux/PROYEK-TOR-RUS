@@ -50,8 +50,18 @@ jobs:
 
       - name: Install Android NDK LTS
         run: |
-          sdkmanager "ndk;27.2.12479018"
-          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          MANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$MANAGER" "ndk;27.2.12479018" > /tmp/ndk.log 2>&1; then
+            echo "sdkmanager failed to fetch NDK; falling back to a preinstalled NDK"
+          fi
+          if [ -d "$ANDROID_SDK_ROOT/ndk/27.2.12479018" ]; then
+            NDK="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          else
+            NDK=$(ls -d "$ANDROID_SDK_ROOT"/ndk/* 2>/dev/null | sort -V | tail -1)
+          fi
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then echo "no NDK available"; ls "$ANDROID_SDK_ROOT"; exit 1; fi
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "using NDK at $NDK"
 
       - name: Install Rust toolchain + aarch64-linux-android
         uses: dtolnay/rust-toolchain@master
