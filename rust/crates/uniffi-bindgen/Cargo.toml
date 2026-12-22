@@ -1,0 +1,16 @@
+[package]
+name = "uniffi-bindgen"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "Apache-2.0"
+publish = false
+description = "Local UniFFI 0.32.2 binding generator (version-locked to torrent-ffi)."
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/main.rs"
+
+[dependencies]
+# Must be the same version as torrent-ffi so the scaffolding and the generator match.
+uniffi = { version = "=0.32.2", features = ["cli"] }

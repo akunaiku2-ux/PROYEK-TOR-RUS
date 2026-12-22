@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/torrent-engine",
+    "crates/torrent-webseed",
+    "crates/torrent-http",
+    "crates/torrent-db",
+    "crates/torrent-stream",
+    "crates/torrent-rss",
+    "crates/torrent-diag",
+    "crates/torrent-core",
+    "crates/torrent-ffi",
+    "crates/uniffi-bindgen",
+]
+
+# CORE-HC-04 (ADR-0004): no crate in crates/ may use `workspace = true`.
+# This root only lists members and profiles.
+
+[profile.dev]
+debug = 1
+
+# SHA-1 / SHA-2 piece verification is very slow in debug builds without this.
+[profile.dev.package.sha1]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.blake3]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+opt-level = "s"
+# Must stay "unwind" so catch_unwind at the torrent-ffi boundary works (HC-08).
+panic = "unwind"

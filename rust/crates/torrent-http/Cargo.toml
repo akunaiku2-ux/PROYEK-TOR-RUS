@@ -1,0 +1,11 @@
+[package]
+name = "torrent-http"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "Apache-2.0"
+publish = false
+description = "Direct segmented HTTP/HTTPS downloader with work stealing (BAB 9)."
+
+[lints.rust]
+unsafe_code = "forbid"

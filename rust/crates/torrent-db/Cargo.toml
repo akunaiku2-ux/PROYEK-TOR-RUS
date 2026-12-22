@@ -1,0 +1,11 @@
+[package]
+name = "torrent-db"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "Apache-2.0"
+publish = false
+description = "SQLite persistence with embedded migrations; rusqlite >= 0.43.0 (BAB 6)."
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,16 @@
+[package]
+name = "torrent-engine"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "Apache-2.0"
+publish = false
+description = "Adapter over the pinned rqbit fork (ADR-0002). No librqbit type leaves this crate."
+
+[dependencies]
+# ADR-0002: exact revision of anefzaoui/rqbit (branch mdm/mse-spec-prime, workspace version 9.1.0).
+# rust-tls only: no OpenSSL (CORE-HC-05).
+librqbit = { git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f", default-features = false, features = ["rust-tls"] }
+
+[lints.rust]
+unsafe_code = "forbid"

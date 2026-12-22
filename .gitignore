@@ -1,0 +1,28 @@
+# Rust build output (never committed; builds run in GitHub Actions only)
+rust/target/
+**/target/
+
+# Reference clones and local scratch
+/tmp/
+refs/
+*.orig
+*.rej
+
+# Local tooling and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.netrc
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# AGENT-UI territory is not ours; keep its local build products out too
+app-android/build/
+app-android/.gradle/
+windows/target/
