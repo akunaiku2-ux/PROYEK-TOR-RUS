@@ -58,6 +58,15 @@ jobs:
             windows
           key: ci-windows-rs-v1
 
+      - name: Prepare patched rqbit (handoff:ui-to-core #10)
+        shell: bash
+        run: |
+          if [ -f scripts/prepare-rqbit.sh ]; then
+            bash scripts/prepare-rqbit.sh
+          else
+            echo "scripts/prepare-rqbit.sh not present yet (core PR #7 pending); skipping"
+          fi
+
       - name: Check formatting
         run: cargo fmt --manifest-path windows/Cargo.toml -- --check
 

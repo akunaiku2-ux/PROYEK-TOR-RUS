@@ -1,0 +1,279 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Alirin</string>
+    <string name="tagline">Torrent, magnet &amp; streaming — ringan, jujur, open-source</string>
+
+    <!-- Onboarding -->
+    <string name="onb_step1_title">Cepat, ringan, milikmu</string>
+    <string name="onb_step1_body">Streaming torrent sambil mengunduh, atau simpan offline. Tanpa iklan, tanpa pelacakan, 100% open-source.</string>
+    <string name="onb_step2_title">Pilih mode bawaan</string>
+    <string name="onb_step2_body">Stream Only membersihkan cache otomatis. Download &amp; Keep menyimpan file offline.</string>
+    <string name="onb_mode_stream">Stream Only — cache otomatis bersih</string>
+    <string name="onb_mode_download">Download &amp; Keep — offline</string>
+    <string name="onb_cache_quota">Batas cache</string>
+    <string name="onb_save_folder">Folder simpan</string>
+    <string name="onb_step3_title">Beberapa izin</string>
+    <string name="onb_step3_body">Notifikasi memberi kabar. Akses Semua File memilih folder simpan. Baterai tanpa batas menjaga transfer tetap jalan.</string>
+    <string name="onb_grant_now">Beri sekarang</string>
+    <string name="onb_skip">Lewati dulu</string>
+    <string name="onb_next">Lanjut</string>
+    <string name="onb_back">Kembali</string>
+    <string name="onb_done">Mulai pakai Alirin</string>
+
+    <!-- Home -->
+    <string name="home_search_hint">Cari torrent atau tempel magnet…</string>
+    <string name="home_empty_title">Belum ada apa pun</string>
+    <string name="home_empty_body">Tambahkan tautan magnet atau buka file .torrent untuk memulai.</string>
+    <string name="home_paste_magnet">Tempel magnet</string>
+    <string name="home_open_torrent">Buka .torrent</string>
+    <string name="filter_all">Semua</string>
+    <string name="filter_downloading">Mengunduh</string>
+    <string name="filter_streaming">Streaming</string>
+    <string name="filter_seeding">Seeding</string>
+    <string name="filter_paused">Dijeda</string>
+    <string name="filter_http">HTTP</string>
+    <string name="state_queued">Antre</string>
+    <string name="state_checking">Memeriksa</string>
+    <string name="state_downloading">Mengunduh</string>
+    <string name="state_streaming">Streaming</string>
+    <string name="state_seeding">Seeding</string>
+    <string name="state_paused">Dijeda</string>
+    <string name="state_error">Galat</string>
+    <string name="badge_stream">Stream</string>
+    <string name="badge_dl">DL</string>
+    <string name="badge_http">HTTP</string>
+    <string name="ready_to_watch">Siap ditonton</string>
+    <string name="status_peers">%1$d peer</string>
+    <string name="status_ratio">Rasio %1$s</string>
+    <string name="eta_label">ETA %1$s</string>
+    <string name="clipboard_magnet_detected">Tautan magnet terdeteksi di papan klip — Tambah?</string>
+    <string name="clipboard_add">Tambah</string>
+    <string name="sort_label">Urutkan</string>
+    <string name="net_wifi">Wi-Fi</string>
+    <string name="net_cellular">Seluler</string>
+    <string name="net_offline">Offline</string>
+    <string name="no_peers_banner">Belum ada peer — akan berjalan saat sumber muncul.</string>
+    <string name="offline_banner">Anda offline. Transfer aktif dijeda sampai jaringan kembali.</string>
+    <string name="wifi_only_banner">Mode Wi-Fi only aktif — data seluler tidak dipakai.</string>
+    <string name="action_play">Putar</string>
+    <string name="action_pause">Jeda</string>
+    <string name="action_resume">Lanjut</string>
+    <string name="action_open">Buka</string>
+    <string name="action_retry">Coba lagi</string>
+    <string name="action_recheck">Periksa ulang</string>
+    <string name="action_more">Lainnya</string>
+    <string name="action_add">Tambah</string>
+    <string name="action_delete">Hapus</string>
+    <string name="action_cancel">Batal</string>
+    <string name="action_ok">OK</string>
+    <string name="action_save">Simpan</string>
+    <string name="action_close">Tutup</string>
+    <string name="action_confirm">Konfirmasi</string>
+
+    <!-- Add sheet -->
+    <string name="add_title">Tambah unduhan</string>
+    <string name="tab_magnet">Magnet</string>
+    <string name="tab_torrent_file">File .torrent</string>
+    <string name="tab_http_url">URL HTTP</string>
+    <string name="add_hint_magnet">magnet:?xt=urn:btih:…</string>
+    <string name="add_hint_http">https://contoh.com/file.bin</string>
+    <string name="add_pick_file">Pilih file .torrent</string>
+    <string name="add_fetching">Mengambil metadata…</string>
+    <string name="add_fetching_body">Menghubungi node DHT dan peer. Ini bisa memakan waktu sebentar.</string>
+    <string name="add_private_badge">Privat (DHT/PEX mati)</string>
+    <string name="add_web_seeds">Web seed: %1$d</string>
+    <string name="add_select_video_only">Pilih video saja</string>
+    <string name="add_select_all">Semua</string>
+    <string name="add_select_none">Tidak ada</string>
+    <string name="add_selected_size">Terpilih: %1$s</string>
+    <string name="add_free_space">Ruang bebas: %1$s</string>
+    <string name="add_insufficient_space">Ruang bebas tidak cukup untuk file terpilih.</string>
+    <string name="add_mode_stream">Stream Only (otomatis bersih)</string>
+    <string name="add_mode_download">Download &amp; Keep</string>
+    <string name="add_no_seed">Tanpa seed (0 unggah)</string>
+    <string name="add_sequential">Urutan berurutan</string>
+    <string name="add_start">Mulai unduh</string>
+    <string name="add_stream_now">Stream sekarang</string>
+    <string name="add_error_invalid_magnet">Itu bukan tautan magnet.</string>
+    <string name="add_error_invalid_url">Itu bukan tautan HTTP yang valid.</string>
+
+    <!-- Player -->
+    <string name="player_keep">Simpan</string>
+    <string name="player_external">Ext</string>
+    <string name="player_pip">PiP</string>
+    <string name="player_speed">Kecepatan</string>
+    <string name="player_cc">Teks: %1$s</string>
+    <string name="player_audio">Audio: %1$s</string>
+    <string name="player_fit">Sesuaikan</string>
+    <string name="player_lock">Kunci</string>
+    <string name="player_sub_auto">Otomatis</string>
+    <string name="player_sub_pick">Pilih subtitle eksternal</string>
+    <string name="player_buffered">terbuffer</string>
+    <string name="player_needs_peers">butuh peer</string>
+    <string name="player_cache_label">Cache Stream-Only: %1$s</string>
+
+    <!-- Detail -->
+    <string name="detail_overview">Ringkasan</string>
+    <string name="detail_files">File</string>
+    <string name="detail_peers">Peer</string>
+    <string name="detail_trackers">Tracker</string>
+    <string name="detail_info_hash">Info hash</string>
+    <string name="detail_copy_hash">Salin hash</string>
+    <string name="detail_hash_copied">Info hash disalin</string>
+    <string name="detail_share_ratio">Batas rasio berbagi</string>
+    <string name="detail_seed_time">Batas waktu seed</string>
+    <string name="detail_speed_cap">Batas kecepatan</string>
+    <string name="detail_keep_stream">Simpan stream</string>
+    <string name="detail_sequential">Berurutan</string>
+    <string name="detail_no_seed">Tanpa seed</string>
+    <string name="detail_remove_only">Hapus dari daftar</string>
+    <string name="detail_remove_and_files">Hapus &amp; hapus file</string>
+    <string name="detail_delete_title">Hapus torrent?</string>
+    <string name="priority_high">Tinggi</string>
+    <string name="priority_normal">Normal</string>
+    <string name="priority_low">Rendah</string>
+    <string name="priority_skip">Lewati</string>
+    <string name="file_play">Putar</string>
+    <string name="peers_masked">IP peer disamarkan di log</string>
+    <string name="tracker_add">Tambah tracker</string>
+    <string name="tracker_remove">Hapus</string>
+    <string name="tracker_reannounce">Paksa reannounce</string>
+    <string name="tracker_private_notice">Torrent privat — tracker eksternal tidak bisa ditambahkan (BEP 27).</string>
+    <string name="tracker_announcing">Mengumumkan…</string>
+    <string name="tracker_working">Berjalan</string>
+    <string name="tracker_error">Galat</string>
+    <string name="empty_no_peers">Belum ada peer terhubung</string>
+    <string name="empty_no_trackers">Belum ada tracker</string>
+
+    <!-- Library -->
+    <string name="library_continue">Lanjutkan Menonton</string>
+    <string name="library_completed">Selesai</string>
+    <string name="library_filter_all">Semua</string>
+    <string name="library_filter_video">Video</string>
+    <string name="library_filter_audio">Audio</string>
+    <string name="library_filter_other">Lainnya</string>
+    <string name="library_remaining_min">%1$d menit tersisa</string>
+    <string name="library_share">Bagikan file</string>
+    <string name="library_empty">Unduhan yang selesai muncul di sini.</string>
+
+    <!-- RSS -->
+    <string name="rss_title">Unduhan otomatis RSS</string>
+    <string name="rss_add_feed">Tambah feed</string>
+    <string name="rss_edit_feed">Edit feed</string>
+    <string name="rss_poll_now">Poll sekarang</string>
+    <string name="rss_last_polled">Terakhir di-poll: %1$s</string>
+    <string name="rss_matched">%1$d cocok</string>
+    <string name="rss_enabled">Aktif</string>
+    <string name="rss_url">URL feed</string>
+    <string name="rss_name">Judul</string>
+    <string name="rss_interval">Interval (menit)</string>
+    <string name="rss_regex_include">Regex inklusi</string>
+    <string name="rss_regex_exclude">Regex eksklusi</string>
+    <string name="rss_min_size">Ukuran min</string>
+    <string name="rss_max_size">Ukuran maks</string>
+    <string name="rss_folder">Folder simpan</string>
+    <string name="rss_mode_notify">Hanya notifikasi</string>
+    <string name="rss_mode_download">Unduh</string>
+    <string name="rss_mode_stream">Stream saja</string>
+    <string name="rss_error_invalid_regex">Regex itu tidak valid — periksa kembali polanya.</string>
+    <string name="rss_error_interval">Interval minimal 5 menit.</string>
+    <string name="rss_empty">Tambah feed untuk mengunduh rilis secara otomatis.</string>
+
+    <!-- Storage cleaner -->
+    <string name="storage_title">Penyimpanan</string>
+    <string name="storage_stream_cache">Sementara Stream-Only</string>
+    <string name="storage_active">Unduhan aktif</string>
+    <string name="storage_completed">Media selesai</string>
+    <string name="storage_http_partial">HTTP parsial</string>
+    <string name="storage_logs">Log &amp; basis data</string>
+    <string name="storage_quota">Batas cache Stream-Only (LRU)</string>
+    <string name="storage_clear">Bersihkan</string>
+    <string name="storage_clear_title">Bersihkan %1$s?</string>
+    <string name="storage_clear_body">File yang sedang diputar atau diunduh tidak akan pernah dihapus.</string>
+    <string name="storage_usage">Terpakai %1$s dari %2$s</string>
+
+    <!-- Network -->
+    <string name="network_title">Jaringan</string>
+    <string name="network_global_dl">Maks unduh global</string>
+    <string name="network_global_ul">Maks unggah global</string>
+    <string name="network_proxy">Proksi</string>
+    <string name="network_proxy_off">Mati</string>
+    <string name="network_proxy_socks5">SOCKS5</string>
+    <string name="network_proxy_socks5h">SOCKS5h (DNS jarak jauh)</string>
+    <string name="network_proxy_http">HTTP</string>
+    <string name="network_test_proxy">Uji proksi</string>
+    <string name="network_rtt">RTT %1$d ms</string>
+    <string name="network_dht">DHT</string>
+    <string name="network_pex">PEX</string>
+    <string name="network_lsd">LSD</string>
+    <string name="network_upnp">UPnP / NAT-PMP</string>
+    <string name="network_mse">Mode MSE / PE</string>
+    <string name="network_utp">uTP (eksperimental)</string>
+    <string name="network_webseeds">Web seed (BEP 19)</string>
+    <string name="network_listen_port">Port dengar</string>
+    <string name="network_status_dht_nodes">Node DHT: %1$d</string>
+    <string name="network_status_nat">NAT / port: %1$s</string>
+    <string name="network_status_sqlite">SQLite: %1$s</string>
+    <string name="network_status_rqbit">Mesin: %1$s</string>
+    <string name="network_status_free">Ruang bebas: %1$s</string>
+    <string name="network_logs">Log tersamar</string>
+    <string name="network_mask_ips">Samarkan IP peer</string>
+    <string name="network_copy_log">Salin log</string>
+    <string name="network_share_log">Bagikan log</string>
+
+    <!-- Permissions -->
+    <string name="perm_title">Izin</string>
+    <string name="perm_notifications">Notifikasi</string>
+    <string name="perm_media">Penyimpanan media</string>
+    <string name="perm_all_files">Akses semua file</string>
+    <string name="perm_battery">Baterai tanpa batas</string>
+    <string name="perm_granted">Diberikan</string>
+    <string name="perm_not_granted">Belum diberikan</string>
+    <string name="perm_optional">Opsional</string>
+    <string name="perm_grant">Beri izin</string>
+    <string name="perm_all_files_body">Memungkinkan memilih folder simpan apa pun dan memutar file langsung. Tanpa ini, Alirin memakai pemilih sistem.</string>
+    <string name="perm_battery_body">Menjaga unduhan tetap jalan saat transfer panjang. Beberapa OEM menambahkan batasannya sendiri.</string>
+    <string name="perm_oem_guide">Panduan baterai OEM</string>
+    <string name="perm_oem_xiaomi">Xiaomi / HyperOS</string>
+    <string name="perm_oem_oppo">Oppo / ColorOS</string>
+    <string name="perm_oem_vivo">Vivo / Funtouch</string>
+    <string name="perm_oem_samsung">Samsung / One UI</string>
+
+    <!-- Settings -->
+    <string name="settings_behavior">Perilaku</string>
+    <string name="settings_appearance">Tampilan</string>
+    <string name="settings_privacy">Privasi &amp; data</string>
+    <string name="settings_about">Tentang</string>
+    <string name="settings_default_mode">Mode bawaan</string>
+    <string name="settings_wifi_only">Wi-Fi saja</string>
+    <string name="settings_no_seed">Tanpa seed sebagai bawaan</string>
+    <string name="settings_sequential">Berurutan sebagai bawaan</string>
+    <string name="settings_max_concurrent">Maks torrent bersamaan</string>
+    <string name="settings_keep_screen_on">Jaga layar tetap menyala di pemutar</string>
+    <string name="settings_default_player">Pemutar eksternal bawaan</string>
+    <string name="settings_player_chooser">Pemilih sistem</string>
+    <string name="settings_player_vlc">VLC</string>
+    <string name="settings_player_mpv">mpv</string>
+    <string name="settings_theme">Tema</string>
+    <string name="settings_theme_system">Sistem</string>
+    <string name="settings_theme_light">Terang</string>
+    <string name="settings_theme_dark">Gelap</string>
+    <string name="settings_amoled">Hitam AMOLED murni</string>
+    <string name="settings_dynamic_color">Warna dinamis (Monet)</string>
+    <string name="settings_language">Bahasa</string>
+    <string name="settings_mask_ips">Samarkan IP peer di log</string>
+    <string name="settings_export_config">Ekspor konfigurasi</string>
+    <string name="settings_import_config">Impor konfigurasi</string>
+    <string name="settings_clear_history">Bersihkan riwayat tontonan</string>
+    <string name="settings_licenses">Lisensi open-source</string>
+    <string name="settings_about_abi">ABI: hanya arm64-v8a</string>
+    <string name="settings_about_16kb">Siap halaman 16 KB</string>
+
+    <!-- Shared -->
+    <string name="engine_offline">Mesin tidak terhubung</string>
+    <string name="engine_offline_body">Mesin native belum tersambung di build ini. Fungsionalitas muncul setelah inti terintegrasi.</string>
+    <string name="error_generic">Terjadi kesalahan. Silakan coba lagi.</string>
+    <string name="unit_kib">KiB</string>
+    <string name="unit_mib">MiB</string>
+    <string name="unit_gib">GiB</string>
+</resources>

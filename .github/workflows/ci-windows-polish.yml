@@ -22,6 +22,15 @@ jobs:
           toolchain: "1.100.1"
           components: rustfmt
 
+      - name: Prepare patched rqbit (handoff:ui-to-core #10)
+        shell: bash
+        run: |
+          if [ -f scripts/prepare-rqbit.sh ]; then
+            bash scripts/prepare-rqbit.sh
+          else
+            echo "scripts/prepare-rqbit.sh not present yet (core PR #7 pending); skipping"
+          fi
+
       - name: Generate windows workspace lockfile
         run: cargo generate-lockfile --manifest-path windows/Cargo.toml
 
