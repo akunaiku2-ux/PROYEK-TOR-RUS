@@ -145,6 +145,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      - name: Wrapper + gate checks
+        if: always()
+        run: |
+          chmod +x app-android/gradlew
+          WRAP=$(./app-android/gradlew -p app-android --version 2>/dev/null | grep -i "^Gradle" | head -1)
+          echo "::error::WRAPPER ${WRAP:-unavailable}"
+          BAD=$(grep -rn "androidx.compose.material2\|usesCleartextTraffic=\"true\"" app-android --include="*.kt" --include="*.xml" | head -5)
+          echo "::error::GATES ${BAD:-bans-clean}"
+          APK=$(find app-android -name "*.apk" | head -3 | tr '\n' ' ')
+          echo "::error::APK ${APK:-none}"
+
+      - name: Upload Debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: app-android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: ignore
+
       - name: Annotate failing tests
         if: always()
         run: |

@@ -35,7 +35,18 @@ jobs:
           java-version: "17"
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        # android-actions/setup-android@v3 is broken on 2026 runner images (Node 24);
+        # use the preinstalled SDK + direct platform fetch recipe instead.
+        run: |
+          SDK="$ANDROID_SDK_ROOT"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$MANAGER" ]; then echo "cmdline-tools missing"; ls "$SDK"; exit 1; fi
+          yes | "$MANAGER" --licenses > /dev/null 2>&1 || true
+          python3 .github/scripts/fetch_android_platform.py 37.2 "$SDK"
+          "$MANAGER" "build-tools;37.0.0" > /tmp/sdk-extra.log 2>&1 || true
+          ls "$SDK/platforms"
 
       - name: Install Android NDK LTS
         run: |
