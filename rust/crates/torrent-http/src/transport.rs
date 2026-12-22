@@ -119,9 +119,8 @@ fn client_config(extra: &[CertificateDer<'static>]) -> Result<ClientConfig, Http
             .add(cert.clone())
             .map_err(|e| HttpError::Tls(e.to_string()))?;
     }
-    let builder =
-        ClientConfig::builder_with_provider(Arc::new(ring_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(|e| HttpError::Tls(e.to_string()))?;
+    let builder = ClientConfig::builder_with_provider(Arc::new(ring_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| HttpError::Tls(e.to_string()))?;
     Ok(builder.with_root_certificates(roots).with_no_client_auth())
 }

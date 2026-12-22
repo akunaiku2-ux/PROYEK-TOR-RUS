@@ -12,15 +12,11 @@ use torrent_http::{HttpError, Net, Options, download};
 
 /// A fresh self-signed identity for `localhost` and `127.0.0.1`.
 fn test_identity() -> (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>) {
-    let certified = rcgen::generate_simple_self_signed(vec![
-        "localhost".to_owned(),
-        "127.0.0.1".to_owned(),
-    ])
-    .expect("self-signed certificate");
+    let certified =
+        rcgen::generate_simple_self_signed(vec!["localhost".to_owned(), "127.0.0.1".to_owned()])
+            .expect("self-signed certificate");
     let cert = certified.cert.der().clone();
-    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
-        certified.key_pair.serialize_der(),
-    ));
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(certified.key_pair.serialize_der()));
     (vec![cert], key)
 }
 
