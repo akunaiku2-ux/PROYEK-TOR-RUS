@@ -1,0 +1,89 @@
+name: CI — Android Debug Report (compile feedback without native .so)
+
+on:
+  pull_request:
+    paths:
+      - "app-android/**"
+      - ".github/workflows/ci-android-debug.yml"
+
+concurrency:
+  group: ci-android-debug-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-compile-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Compile, unit test and lint (Kotlin only — no jniLibs needed)
+        id: build
+        run: |
+          chmod +x app-android/gradlew
+          set +e
+          ./app-android/gradlew -p app-android :app:testDebugUnitTest > /tmp/test.log 2>&1
+          TEST=$?
+          ./app-android/gradlew -p app-android :app:lintDebug > /tmp/lint.log 2>&1
+          LINT=$?
+          ./app-android/gradlew -p app-android :app:assembleDebug > /tmp/assemble.log 2>&1
+          ASSEMBLE=$?
+          set -e
+          echo "test=$TEST" >> "$GITHUB_OUTPUT"
+          echo "lint=$LINT" >> "$GITHUB_OUTPUT"
+          echo "assemble=$ASSEMBLE" >> "$GITHUB_OUTPUT"
+
+      - name: Publish report
+        if: always()
+        run: |
+          {
+            echo "## Android debug report"
+            echo ""
+            echo "- :app:testDebugUnitTest: **$([ "${{ steps.build.outputs.test }}" = "0" ] && echo PASS || echo FAIL)**"
+            echo "- :app:lintDebug: **$([ "${{ steps.build.outputs.lint }}" = "0" ] && echo PASS || echo FAIL)**"
+            echo "- :app:assembleDebug: **$([ "${{ steps.build.outputs.assemble }}" = "0" ] && echo PASS || echo FAIL)**"
+            echo ""
+            echo "<details><summary>test log (tail)</summary>"
+            echo ""
+            echo '```'
+            tail -n 120 /tmp/test.log
+            echo '```'
+            echo "</details>"
+            echo ""
+            echo "<details><summary>lint log (tail)</summary>"
+            echo ""
+            echo '```'
+            tail -n 120 /tmp/lint.log
+            echo '```'
+            echo "</details>"
+            echo ""
+            echo "<details><summary>assemble log (tail)</summary>"
+            echo ""
+            echo '```'
+            tail -n 160 /tmp/assemble.log
+            echo '```'
+            echo "</details>"
+          } > report.md
+          if [ -n "${{ github.event.pull_request.number }}" ]; then
+            gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" \
+              -f body="$(cat report.md)" > /dev/null
+          else
+            cat report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
