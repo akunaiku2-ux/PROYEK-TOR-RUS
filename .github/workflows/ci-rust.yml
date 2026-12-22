@@ -80,10 +80,22 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - name: Install cargo-deny (prebuilt)
+        uses: taiki-e/install-action@v2
         with:
-          manifest-path: rust/Cargo.toml
-          command: check advisories licenses bans sources
+          tool: cargo-deny
+      # Every diagnostic is also emitted as a ::error annotation, so the findings are readable
+      # from the check-run annotations even when the raw log is not downloadable.
+      - name: Run cargo-deny
+        run: |
+          set +e
+          cargo deny --format json check advisories licenses bans sources 2> deny.jsonl
+          rc=$?
+          jq -r 'select(.type == "diagnostic" and .fields.severity == "error")
+            | "::error title=cargo-deny \(.fields.code)::\(.fields.message) | \([.fields.labels[]?.message] | join("; ")) | \([.fields.graphs[]?.Krate? | "\(.name)@\(.version)"] | join(", "))"' deny.jsonl
+          echo "cargo-deny exit code: $rc"
+          exit $rc
 
   lockfile:
     name: lockfile artifact
