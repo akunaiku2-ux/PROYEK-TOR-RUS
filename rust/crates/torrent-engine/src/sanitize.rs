@@ -119,23 +119,50 @@ mod tests {
 
     #[test]
     fn rejects_parent_traversal_in_both_separators() {
-        assert_eq!(sanitize_torrent_relative_path("../../etc/passwd"), Err(SanitizeError::ParentDir));
-        assert_eq!(sanitize_torrent_relative_path("..\\..\\x"), Err(SanitizeError::ParentDir));
-        assert_eq!(sanitize_torrent_relative_path("a/../../b"), Err(SanitizeError::ParentDir));
+        assert_eq!(
+            sanitize_torrent_relative_path("../../etc/passwd"),
+            Err(SanitizeError::ParentDir)
+        );
+        assert_eq!(
+            sanitize_torrent_relative_path("..\\..\\x"),
+            Err(SanitizeError::ParentDir)
+        );
+        assert_eq!(
+            sanitize_torrent_relative_path("a/../../b"),
+            Err(SanitizeError::ParentDir)
+        );
     }
 
     #[test]
     fn rejects_absolute_and_drive_paths() {
-        assert_eq!(sanitize_torrent_relative_path("/etc/passwd"), Err(SanitizeError::Absolute));
-        assert_eq!(sanitize_torrent_relative_path("\\\\server\\share"), Err(SanitizeError::Absolute));
-        assert_eq!(sanitize_torrent_relative_path("C:/Windows/x"), Err(SanitizeError::Prefix));
+        assert_eq!(
+            sanitize_torrent_relative_path("/etc/passwd"),
+            Err(SanitizeError::Absolute)
+        );
+        assert_eq!(
+            sanitize_torrent_relative_path("\\\\server\\share"),
+            Err(SanitizeError::Absolute)
+        );
+        assert_eq!(
+            sanitize_torrent_relative_path("C:/Windows/x"),
+            Err(SanitizeError::Prefix)
+        );
     }
 
     #[test]
     fn rejects_nul_and_empty() {
-        assert_eq!(sanitize_torrent_relative_path(""), Err(SanitizeError::Empty));
-        assert_eq!(sanitize_torrent_relative_path("a\0b"), Err(SanitizeError::Nul));
-        assert_eq!(sanitize_torrent_relative_path("./."), Err(SanitizeError::NoComponents));
+        assert_eq!(
+            sanitize_torrent_relative_path(""),
+            Err(SanitizeError::Empty)
+        );
+        assert_eq!(
+            sanitize_torrent_relative_path("a\0b"),
+            Err(SanitizeError::Nul)
+        );
+        assert_eq!(
+            sanitize_torrent_relative_path("./."),
+            Err(SanitizeError::NoComponents)
+        );
     }
 
     #[test]
@@ -144,7 +171,10 @@ mod tests {
             sanitize_torrent_relative_path("docs/CON.txt"),
             Err(SanitizeError::WindowsReserved(_))
         ));
-        assert!(matches!(sanitize_torrent_relative_path("lpt1"), Err(SanitizeError::WindowsReserved(_))));
+        assert!(matches!(
+            sanitize_torrent_relative_path("lpt1"),
+            Err(SanitizeError::WindowsReserved(_))
+        ));
         // "CONSOLE" is not reserved.
         assert!(sanitize_torrent_relative_path("CONSOLE.txt").is_ok());
     }
@@ -158,7 +188,10 @@ mod tests {
     #[test]
     fn rejects_overlong_component() {
         let long = "x".repeat(300);
-        assert!(matches!(sanitize_torrent_relative_path(&long), Err(SanitizeError::TooLong(300))));
+        assert!(matches!(
+            sanitize_torrent_relative_path(&long),
+            Err(SanitizeError::TooLong(300))
+        ));
     }
 
     #[test]

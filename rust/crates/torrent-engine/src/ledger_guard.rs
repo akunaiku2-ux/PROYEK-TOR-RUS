@@ -27,7 +27,11 @@ pub enum StartupAction {
 }
 
 /// Compare the ledger count with the engine's restored completed count.
-pub fn startup_decision(ledger_verified: usize, engine_verified: usize, needs_recheck: bool) -> StartupAction {
+pub fn startup_decision(
+    ledger_verified: usize,
+    engine_verified: usize,
+    needs_recheck: bool,
+) -> StartupAction {
     if needs_recheck || ledger_verified > engine_verified {
         StartupAction::VerifyCachedPieces
     } else {
@@ -107,14 +111,20 @@ mod tests {
     #[test]
     fn startup_flags_ledger_ahead_of_engine() {
         // Bug #735: pieces flushed to the ledger but lost in the engine's .bitv.
-        assert_eq!(startup_decision(120, 100, false), StartupAction::VerifyCachedPieces);
+        assert_eq!(
+            startup_decision(120, 100, false),
+            StartupAction::VerifyCachedPieces
+        );
         assert_eq!(startup_decision(100, 100, false), StartupAction::Trust);
         assert_eq!(startup_decision(90, 100, false), StartupAction::Trust);
     }
 
     #[test]
     fn startup_honours_recheck_flag() {
-        assert_eq!(startup_decision(0, 0, true), StartupAction::VerifyCachedPieces);
+        assert_eq!(
+            startup_decision(0, 0, true),
+            StartupAction::VerifyCachedPieces
+        );
     }
 
     #[test]
@@ -154,11 +164,26 @@ mod tests {
             hinted_piece_still_missing: false,
         };
         assert!(watchdog_should_recover(base));
-        assert!(!watchdog_should_recover(WatchdogSample { since_unpause: Duration::from_secs(91), ..base }));
-        assert!(!watchdog_should_recover(WatchdogSample { connected_unchoked_peers: 0, ..base }));
-        assert!(!watchdog_should_recover(WatchdogSample { remaining_pieces: 5, ..base }));
-        assert!(!watchdog_should_recover(WatchdogSample { verified_bytes_delta: 1, ..base }));
-        assert!(!watchdog_should_recover(WatchdogSample { since_last_progress: Duration::from_secs(44), ..base }));
+        assert!(!watchdog_should_recover(WatchdogSample {
+            since_unpause: Duration::from_secs(91),
+            ..base
+        }));
+        assert!(!watchdog_should_recover(WatchdogSample {
+            connected_unchoked_peers: 0,
+            ..base
+        }));
+        assert!(!watchdog_should_recover(WatchdogSample {
+            remaining_pieces: 5,
+            ..base
+        }));
+        assert!(!watchdog_should_recover(WatchdogSample {
+            verified_bytes_delta: 1,
+            ..base
+        }));
+        assert!(!watchdog_should_recover(WatchdogSample {
+            since_last_progress: Duration::from_secs(44),
+            ..base
+        }));
     }
 
     #[test]

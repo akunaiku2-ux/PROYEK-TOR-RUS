@@ -26,7 +26,10 @@ pub struct PieceMap {
 impl PieceMap {
     /// A map with every piece `Missing`.
     pub fn new(piece_count: usize) -> Self {
-        Self { piece_count, bytes: vec![0; piece_count.div_ceil(4)] }
+        Self {
+            piece_count,
+            bytes: vec![0; piece_count.div_ceil(4)],
+        }
     }
 
     pub fn piece_count(&self) -> usize {
@@ -61,7 +64,9 @@ impl PieceMap {
 
     /// Number of `Complete` pieces.
     pub fn complete_count(&self) -> usize {
-        (0..self.piece_count).filter(|&i| self.get(i) == Some(PieceState::Complete)).count()
+        (0..self.piece_count)
+            .filter(|&i| self.get(i) == Some(PieceState::Complete))
+            .count()
     }
 }
 
@@ -182,7 +187,11 @@ mod tests {
         m.set(1, PieceState::Complete);
         assert_eq!(
             downsample(&m, 512),
-            vec![PieceState::Missing, PieceState::Complete, PieceState::Missing]
+            vec![
+                PieceState::Missing,
+                PieceState::Complete,
+                PieceState::Missing
+            ]
         );
     }
 
@@ -197,7 +206,11 @@ mod tests {
         m.set(10, PieceState::Missing);
         let d = downsample(&m, 512);
         assert_eq!(d.len(), 512);
-        assert_ne!(d[0], PieceState::Complete, "one hole must make the bucket incomplete");
+        assert_ne!(
+            d[0],
+            PieceState::Complete,
+            "one hole must make the bucket incomplete"
+        );
         assert!(d[1..].iter().all(|s| *s == PieceState::Complete));
     }
 

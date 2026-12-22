@@ -80,9 +80,22 @@ fn ddl_creates_all_thirteen_tables() {
 #[test]
 fn default_settings_are_seeded_and_conservative() {
     let db = Db::open_in_memory().unwrap();
-    assert_eq!(repo::get_setting_json(&db, "enable_utp").unwrap().as_deref(), Some("false"));
-    assert_eq!(repo::get_setting_json(&db, "global_max_dl_bps").unwrap().as_deref(), Some("0"));
-    assert_eq!(repo::get_setting_json(&db, "mse_mode").unwrap().as_deref(), Some("\"enabled\""));
+    assert_eq!(
+        repo::get_setting_json(&db, "enable_utp")
+            .unwrap()
+            .as_deref(),
+        Some("false")
+    );
+    assert_eq!(
+        repo::get_setting_json(&db, "global_max_dl_bps")
+            .unwrap()
+            .as_deref(),
+        Some("0")
+    );
+    assert_eq!(
+        repo::get_setting_json(&db, "mse_mode").unwrap().as_deref(),
+        Some("\"enabled\"")
+    );
     assert_eq!(repo::get_setting_json(&db, "missing").unwrap(), None);
 }
 
@@ -160,7 +173,13 @@ fn journal_checkpoint_round_trip() {
     let mut again = repo::get_journal(&db, "t1").unwrap().unwrap();
     again.verified_bitmask = vec![0xFF];
     repo::upsert_journal(&db, "t1", &again).unwrap();
-    assert_eq!(repo::get_journal(&db, "t1").unwrap().unwrap().verified_bitmask, vec![0xFF]);
+    assert_eq!(
+        repo::get_journal(&db, "t1")
+            .unwrap()
+            .unwrap()
+            .verified_bitmask,
+        vec![0xFF]
+    );
 }
 
 #[test]
@@ -184,7 +203,11 @@ fn deleting_a_torrent_cascades_to_journal_and_trackers() {
     repo::replace_trackers(
         &db,
         "t1",
-        &[TrackerInput { url: "https://tracker.example/announce".into(), tier: 0, is_custom: true }],
+        &[TrackerInput {
+            url: "https://tracker.example/announce".into(),
+            tier: 0,
+            is_custom: true,
+        }],
     )
     .unwrap();
     repo::delete_torrent(&db, "t1").unwrap();
@@ -213,8 +236,16 @@ fn trackers_replace_atomically_and_keep_order() {
         &db,
         "t1",
         &[
-            TrackerInput { url: "https://b.example/a".into(), tier: 1, is_custom: false },
-            TrackerInput { url: "https://a.example/a".into(), tier: 0, is_custom: true },
+            TrackerInput {
+                url: "https://b.example/a".into(),
+                tier: 1,
+                is_custom: false,
+            },
+            TrackerInput {
+                url: "https://a.example/a".into(),
+                tier: 0,
+                is_custom: true,
+            },
         ],
     )
     .unwrap();
@@ -229,9 +260,15 @@ fn trackers_replace_atomically_and_keep_order() {
 fn settings_upsert() {
     let db = Db::open_in_memory().unwrap();
     repo::set_setting_json(&db, "wifi_only", "true", 5).unwrap();
-    assert_eq!(repo::get_setting_json(&db, "wifi_only").unwrap().as_deref(), Some("true"));
+    assert_eq!(
+        repo::get_setting_json(&db, "wifi_only").unwrap().as_deref(),
+        Some("true")
+    );
     repo::set_setting_json(&db, "wifi_only", "false", 6).unwrap();
-    assert_eq!(repo::get_setting_json(&db, "wifi_only").unwrap().as_deref(), Some("false"));
+    assert_eq!(
+        repo::get_setting_json(&db, "wifi_only").unwrap().as_deref(),
+        Some("false")
+    );
 }
 
 #[test]
@@ -245,7 +282,11 @@ fn file_database_survives_reopen() {
         repo::insert_torrent(&db, &sample("t1", &"12".repeat(20))).unwrap();
     }
     let db = Db::open(&path).unwrap();
-    assert!(repo::get_torrent_by_hash(&db, &"12".repeat(20)).unwrap().is_some());
+    assert!(
+        repo::get_torrent_by_hash(&db, &"12".repeat(20))
+            .unwrap()
+            .is_some()
+    );
     drop(db);
     let _ = std::fs::remove_dir_all(&dir);
 }

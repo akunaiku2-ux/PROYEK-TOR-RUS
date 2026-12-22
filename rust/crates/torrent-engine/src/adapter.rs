@@ -87,7 +87,9 @@ impl Engine {
         let handle = match resp {
             AddTorrentResponse::Added(_, h) | AddTorrentResponse::AlreadyManaged(_, h) => h,
             AddTorrentResponse::ListOnly(_) => {
-                return Err(EngineError::Engine("unexpected list-only response".to_owned()));
+                return Err(EngineError::Engine(
+                    "unexpected list-only response".to_owned(),
+                ));
             }
         };
         let hash = handle.info_hash().as_string();
@@ -149,7 +151,10 @@ impl Engine {
         h.with_metadata(|_| ())
             .map_err(|_| EngineError::NotResolved(hash.to_owned()))?;
         self.session
-            .delete(librqbit::api::TorrentIdOrHash::Hash(h.info_hash()), delete_files)
+            .delete(
+                librqbit::api::TorrentIdOrHash::Hash(h.info_hash()),
+                delete_files,
+            )
             .await
             .map_err(|e| EngineError::Engine(e.to_string()))?;
         self.handles
