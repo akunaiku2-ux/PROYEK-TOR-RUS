@@ -5,7 +5,12 @@ all-features = false
 version = 2
 yanked = "deny"
 unmaintained = "workspace"
-ignore = []
+ignore = [
+    # RUSTSEC-2026-0293 (ringbuf 0.4.8 Consumer::skip/clear not panic-safe). Reached only through
+    # librqbit-utp 0.7.0, which pins ringbuf ^0.4.7 and stores u8 bytes: u8 has no panicking Drop,
+    # so the double-drop path cannot occur. Tracked for M5 (upgrade when librqbit-utp allows ringbuf 0.5.2).
+    { id = "RUSTSEC-2026-0293", reason = "u8 ring buffer in librqbit-utp: no panicking Drop; upstream pin ^0.4.7" },
+]
 
 [licenses]
 version = 2

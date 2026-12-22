@@ -12,7 +12,7 @@ name = "torrent_ffi"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-torrent-core = { path = "../torrent-core" }
+torrent-core = { version = "0.1.0", path = "../torrent-core" }
 # ADR-0003 / BAB 14: UniFFI 0.32.2, proc-macro scaffolding.
 uniffi = "=0.32.2"
 
