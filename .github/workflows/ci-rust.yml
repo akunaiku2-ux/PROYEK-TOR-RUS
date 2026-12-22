@@ -90,12 +90,12 @@ jobs:
       - name: Run cargo-deny
         run: |
           set +e
-          cargo deny --format json check advisories licenses bans sources 2> deny.jsonl
+          cargo deny check advisories licenses bans sources > deny.txt 2>&1
           rc=$?
-          jq -r 'select(.type == "diagnostic" and .fields.severity == "error")
-            | "::error title=cargo-deny \(.fields.code)::\(.fields.message) | \([.fields.labels[]?.message] | join("; ")) | \([.fields.graphs[]?.Krate? | "\(.name)@\(.version)"] | join(", "))"' deny.jsonl
-          # Raw stderr too (a configuration or advisory-db failure has no diagnostic line).
-          head -n 80 deny.jsonl | cut -c1-400 | sed 's/^/::error title=cargo-deny raw::/'
+          # Findings are echoed as annotations so they can be read without the raw log.
+          grep -E '^(error|warning)' deny.txt | head -n 40 | cut -c1-300 | sed 's/^/::error title=cargo-deny::/'
+          echo "---- tail of cargo-deny output ----"
+          tail -n 60 deny.txt | cut -c1-300 | sed 's/^/::error title=deny-tail::/'
           echo "cargo-deny exit code: $rc"
           exit $rc
 
