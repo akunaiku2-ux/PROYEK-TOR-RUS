@@ -135,7 +135,11 @@ fun TorrentDetailScreen(
 
                 when (tab) {
                     0 -> OverviewTab(d, downHistory, upHistory, shareRatio, { shareRatio = it }, onKeepStream = {
-                        runCatching { AppStateHolder.gateway.keepStream(torrentId) }
+                        runCatching {
+                            kotlinx.coroutines.runBlocking {
+                                AppStateHolder.gateway.keepStream(torrentId)
+                            }
+                        }
                     })
                     1 -> FilesTab(d, onPlay = onPlay, onPriority = { index, priority ->
                         runCatching {
