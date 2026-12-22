@@ -7,6 +7,7 @@
 //!   appear in this crate's public signatures.
 
 pub mod adapter;
+pub mod journal;
 pub mod ledger_guard;
 pub mod piece_map;
 pub mod policy;
