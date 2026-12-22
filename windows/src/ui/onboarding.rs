@@ -31,17 +31,10 @@ pub fn view<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
                 .padding(ui::pad_inset(8.0, 16.0))
         },
         iced::widget::space().width(Fill),
-        if state.onboard_page >= 2 {
-            button(text(t(state.lang, TextKey::Confirm)).color(pal.on_primary))
-                .on_press(Message::OnboardNext)
-                .padding(ui::pad_inset(8.0, 16.0))
-                .style(button::primary)
-        } else {
-            button(text(t(state.lang, TextKey::Confirm)).color(pal.on_primary))
-                .on_press(Message::OnboardNext)
-                .padding(ui::pad_inset(8.0, 16.0))
-                .style(button::primary)
-        },
+        button(text(t(state.lang, TextKey::Confirm)).color(pal.on_primary))
+            .on_press(Message::OnboardNext)
+            .padding(ui::pad_inset(8.0, 16.0))
+            .style(button::primary),
     ]
     .align_y(Center);
 
