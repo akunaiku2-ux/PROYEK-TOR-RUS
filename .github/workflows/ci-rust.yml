@@ -94,6 +94,8 @@ jobs:
           rc=$?
           jq -r 'select(.type == "diagnostic" and .fields.severity == "error")
             | "::error title=cargo-deny \(.fields.code)::\(.fields.message) | \([.fields.labels[]?.message] | join("; ")) | \([.fields.graphs[]?.Krate? | "\(.name)@\(.version)"] | join(", "))"' deny.jsonl
+          # Raw stderr too (a configuration or advisory-db failure has no diagnostic line).
+          head -n 80 deny.jsonl | cut -c1-400 | sed 's/^/::error title=cargo-deny raw::/'
           echo "cargo-deny exit code: $rc"
           exit $rc
 
