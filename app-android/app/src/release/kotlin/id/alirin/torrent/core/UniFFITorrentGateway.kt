@@ -4,10 +4,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Production gateway. Until AGENT-CORE cuts `core-ready-v1.0.0` the UniFFI bindings
- * (docs/contracts/uniffi-contract.md) are not generated yet, so every call reports a
- * truthful "engine not connected" error — never fake data (M4 wires the generated
- * `uniffi.torrent_ffi` bindings into this class and removes the offline state).
+ * Production gateway — RELEASE SOURCE SET ONLY.
+ *
+ * This is the exact seam M4 fills: import the CI-generated `uniffi.torrent_ffi` bindings
+ * (docs/contracts/uniffi-contract.md) here and remove the offline state. The class lives in
+ * `src/release` (not `src/main`) so the debug-compile loop keeps working without generated
+ * bindings; `src/debug` carries an offline twin with the same signature.
+ *
+ * Until AGENT-CORE cuts `core-ready-v1.0.0` the bindings do not exist yet, so every call
+ * reports a truthful "engine not connected" error — never fake data.
  */
 class UniFFITorrentGateway : TorrentGateway {
 
