@@ -54,7 +54,7 @@ fun SpeedSparkline(
         drawSeries(downHistory, downColor)
         drawSeries(upHistory, upColor)
         drawLine(
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+            color = outlineColor,
             start = Offset(0f, size.height),
             end = Offset(size.width, size.height),
         )
