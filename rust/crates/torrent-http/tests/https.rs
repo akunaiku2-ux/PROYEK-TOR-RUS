@@ -99,6 +99,7 @@ async fn https_download_is_verified_against_the_extra_root() {
             // Pinned to loopback: the SSRF guard already ran in production, and DNS is not used.
             pinned: Some(vec![format!("127.0.0.1:{port}").parse().unwrap()]),
             extra_roots: certs,
+            ..Net::default()
         },
     };
     let path = download(&format!("https://localhost:{port}/f/data.bin"), &dir, &opts)
@@ -118,7 +119,7 @@ async fn untrusted_certificate_is_refused() {
         expected_sha256: None,
         net: Net {
             pinned: Some(vec![format!("127.0.0.1:{port}").parse().unwrap()]),
-            extra_roots: Vec::new(),
+            ..Net::default()
         },
     };
     let err = download(&format!("https://localhost:{port}/f/x.bin"), &dir, &opts)

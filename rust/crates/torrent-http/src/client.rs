@@ -7,7 +7,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use url::Url;
 
 use crate::error::HttpError;
-use crate::transport::{Net, connect};
+use crate::transport::{Net, connect, proxy_authorization, uses_absolute_form};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Response {
@@ -45,18 +45,27 @@ pub async fn request(
     let host = url.host_str().ok_or(HttpError::MalformedResponse)?;
     let mut socket = connect(url, net).await?;
 
-    let mut target = url.path().to_owned();
+    let mut path = url.path().to_owned();
     if let Some(query) = url.query() {
-        target.push('?');
-        target.push_str(query);
+        path.push('?');
+        path.push_str(query);
     }
     let host_header = match url.port() {
         Some(p) => format!("{host}:{p}"),
         None => host.to_owned(),
     };
+    // Through an HTTP proxy, plain-http requests carry the full URL (RFC 9112 §3.2.2).
+    let target = if uses_absolute_form(url, net) {
+        format!("http://{host_header}{path}")
+    } else {
+        path
+    };
     let mut req = format!(
         "{method} {target} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\nAccept-Encoding: identity\r\nUser-Agent: alirin-torrent-http/0.1\r\n"
     );
+    if let Some(auth) = proxy_authorization(net).filter(|_| uses_absolute_form(url, net)) {
+        req.push_str(&format!("Proxy-Authorization: {auth}\r\n"));
+    }
     for (name, value) in extra {
         req.push_str(&format!("{name}: {value}\r\n"));
     }

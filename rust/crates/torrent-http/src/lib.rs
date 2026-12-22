@@ -19,4 +19,4 @@ pub mod transport;
 
 pub use download::{Options, Probe, download, fetch_range, probe, probe_with};
 pub use error::HttpError;
-pub use transport::Net;
+pub use transport::{Auth, Net, Proxy};

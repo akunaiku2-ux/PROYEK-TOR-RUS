@@ -34,6 +34,8 @@ pub struct PieceJob<'a> {
     pub piece_index: u64,
     pub piece_len: u64,
     pub expected_sha1: [u8; 20],
+    /// Outbound proxy for the piece fetch (BAB 9.4). `None` connects directly.
+    pub proxy: Option<torrent_http::Proxy>,
 }
 
 /// Fetch and verify one piece, validating every URL through the SSRF guard.
@@ -64,7 +66,8 @@ pub(crate) async fn run(
         };
         let net = Net {
             pinned: Some(addrs),
-            extra_roots: Vec::new(),
+            proxy: job.proxy.clone(),
+            ..Net::default()
         };
         let start = span.file_offset;
         let end = start + span.len - 1;
@@ -180,6 +183,7 @@ mod tests {
             piece_index: 1,
             piece_len: 8,
             expected_sha1: sha1_of(&expected),
+            proxy: None,
         };
         let got = run(&job, pin(port)).await.expect("piece");
         assert_eq!(got, expected);
@@ -198,6 +202,7 @@ mod tests {
             piece_index: 0,
             piece_len: 8,
             expected_sha1: [0u8; 20],
+            proxy: None,
         };
         let err = run(&job, pin(port)).await.expect_err("hash must fail");
         assert!(matches!(err, WebSeedError::HashMismatch(0)));
@@ -216,6 +221,7 @@ mod tests {
             piece_index: 0,
             piece_len: 8,
             expected_sha1: [0u8; 20],
+            proxy: None,
         };
         let err = run(&job, pin(port)).await.expect_err("404");
         assert!(err.is_hard_failure(), "{err}");
@@ -233,6 +239,7 @@ mod tests {
             piece_index: 0,
             piece_len: 8,
             expected_sha1: [0u8; 20],
+            proxy: None,
         };
         let err = fetch_piece(&job)
             .await

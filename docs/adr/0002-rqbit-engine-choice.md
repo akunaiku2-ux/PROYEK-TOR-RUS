@@ -51,3 +51,36 @@ Rejected: `ikatson/rqbit` `main` (missing the 9.1.0 features listed above; fallb
 - `torrent-engine` is the only crate allowed to depend on `librqbit`. No `librqbit` type may appear in
   any public API of `torrent-core` or `torrent-ffi` (adapter isolation, BAB 5/7).
 - Upgrading the rev requires a new ADR (or amendment) and a green `ci-rust.yml` run.
+
+## Revision (M2): DNS pinning and proxy in the fork's HTTP client
+
+- Status: Revised (M2). The fork patch below is **pending**; it is not yet in the pinned SHA.
+- Owner: AGENT-CORE
+
+### Why
+ADR-0006 recorded a known gap: the fork resolves DNS for native web seeds itself, so a public
+hostname that later resolves to a private address (DNS rebinding) is not caught by the sync
+`web_seed_filter`. The user chose to fix this in the fork's HTTP client instead of disabling
+native web seeds. Proxy support (SOCKS5 and HTTP) for web seeds was also chosen for M2.
+
+### Decision
+1. The fork's web seed HTTP client gets the same connection policy as `torrent-http::transport`:
+   connect to pre-validated addresses (`pinned`), so DNS is not used after the SSRF check.
+2. The same client gets an optional outbound proxy (SOCKS5 with optional username/password, and
+   HTTP `CONNECT` for `https`, absolute-form for `http`).
+3. The fork change is a new commit on the fork's branch. ADR-0002's pinned SHA is updated only
+   after that commit exists and CI on the fork passes. Until then the gap in ADR-0006 stays open.
+
+### Implemented in this repository (AGENT-CORE)
+- `torrent-http::transport`: `Net::pinned`, `Net::proxy` (`Proxy::Socks5`, `Proxy::Http`),
+  `Proxy::parse`, and `Auth`. The `Net` type is the reference behaviour for the fork patch.
+- Tests: `torrent-http/tests/proxy.rs` (SOCKS5 with a domain name against a mock proxy) and
+  unit tests for the base64 credentials and URL parsing.
+- `torrent-webseed::PieceJob::proxy` passes the proxy to the piece fetch. Wiring the user's proxy
+  setting from the engine into `PieceJob` is still open (M2 follow-up).
+
+### Consequences
+- The rebinding gap is open until the fork patch is merged and the pinned SHA is updated.
+- With an HTTP proxy, the proxy resolves names itself, so pinning cannot be enforced on that path.
+  SOCKS5 with pinned addresses sends the checked IP to the proxy.
+
