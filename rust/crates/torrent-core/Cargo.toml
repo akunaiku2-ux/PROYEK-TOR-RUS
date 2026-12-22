@@ -8,7 +8,7 @@ publish = false
 description = "Facade API for the torrent engine; single source for Windows and FFI."
 
 [dependencies]
-torrent-engine = { path = "../torrent-engine" }
+torrent-engine = { version = "0.1.0", path = "../torrent-engine" }
 thiserror = "2.0.12"
 
 [lints.rust]
