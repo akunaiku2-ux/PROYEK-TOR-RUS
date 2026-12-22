@@ -109,4 +109,10 @@ native web seeds. Proxy support (SOCKS5 and HTTP) for web seeds was also chosen 
   "patch the fork's HTTP client" option is not needed for DNS.
 - The fork patch still provides `store_verified_piece` and `reserve_specific` (rust/patches/0001).
 - The proxy for web seeds is passed to `start_webseed_fallback` per torrent.
+- Build gating: `torrent-engine/build.rs` sets `cfg(rqbit_patched)` only when the patched source is
+  present (`third_party/rqbit-088b5c98` contains `store_verified_piece`). Without it, verified
+  injection and the fallback return an explicit error. This applies to the independent `windows/`
+  workspace, whose CI does not yet run `scripts/prepare-rqbit.sh`. Until AGENT-UI adds that step
+  (handoff:ui-to-core), the Windows build has no web seed fallback. This is a known gap, not a
+  silent one.
 

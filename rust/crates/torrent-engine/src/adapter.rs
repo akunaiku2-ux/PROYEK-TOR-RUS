@@ -85,8 +85,10 @@ pub struct Engine {
     handles: Mutex<HashMap<String, Arc<ManagedTorrent>>>,
     sources: Mutex<HashMap<String, AddSource>>,
     /// Hashes with a running fallback web seed task (one per torrent).
+    #[cfg_attr(not(rqbit_patched), allow(dead_code))]
     fallbacks: Arc<Mutex<HashSet<String>>>,
     /// Proxy for web seed fallback fetches, from [`EngineConfig::proxy`].
+    #[cfg_attr(not(rqbit_patched), allow(dead_code))]
     proxy: Option<torrent_http::Proxy>,
     events: broadcast::Sender<EngineEvent>,
     next_id: AtomicU64,
@@ -485,6 +487,7 @@ impl Engine {
 impl Engine {
     /// Write a piece that the caller fetched and verified (torrent-webseed fallback, ADR-0006).
     /// The engine refuses a piece that is complete or in flight.
+    #[cfg(rqbit_patched)]
     pub async fn store_verified_piece(&self, hash: &str, index: u32, bytes: &[u8]) -> Result<()> {
         let handle = self.handle(hash)?;
         let live = handle
@@ -499,6 +502,7 @@ impl Engine {
     /// seed URLs (`http`/`https` only). Hostnames are allowed here, because `fetch_piece` checks
     /// and pins their addresses. Only one fetcher runs per torrent. Torrents with padding files
     /// are refused for now.
+    #[cfg(rqbit_patched)]
     pub fn start_webseed_fallback(&self, hash: &str, bases: Vec<String>) -> Result<()> {
         let handle = self.handle(hash)?;
         let mut urls = Vec::with_capacity(bases.len());
@@ -540,6 +544,30 @@ impl Engine {
         });
         Ok(())
     }
+    /// Without the patched rqbit source (see `build.rs`), verified injection is unavailable.
+    #[cfg(not(rqbit_patched))]
+    pub async fn store_verified_piece(
+        &self,
+        _hash: &str,
+        _index: u32,
+        _bytes: &[u8],
+    ) -> Result<()> {
+        Err(unpatched())
+    }
+
+    /// Without the patched rqbit source, the web seed fallback cannot run (ADR-0002, M2).
+    #[cfg(not(rqbit_patched))]
+    pub fn start_webseed_fallback(&self, _hash: &str, _bases: Vec<String>) -> Result<()> {
+        Err(unpatched())
+    }
+}
+
+/// The error for builds without the patched rqbit source.
+#[cfg(not(rqbit_patched))]
+fn unpatched() -> EngineError {
+    EngineError::Engine(
+        "web seed fallback needs the patched rqbit source: run scripts/prepare-rqbit.sh".to_owned(),
+    )
 }
 
 fn poisoned() -> EngineError {
