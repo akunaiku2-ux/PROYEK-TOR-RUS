@@ -26,8 +26,10 @@ use crate::events::EngineEvent;
 use crate::policy::{MseMode, tracker_edit_allowed};
 use crate::registry::{Registry, RegistryError};
 use crate::stream_book::{
-    StreamBook, StreamCacheConfig, StreamGuard, lock_budget, now_ms, open_cache_entry,
+    StreamBook, StreamCacheConfig, StreamGuard, lock_budget, now_ms, open_cache_entry, persist,
 };
+use torrent_db::Db;
+use torrent_db::repo;
 use torrent_stream::cache_budget::stream_tmp_dir;
 use torrent_stream::cache_policy::clamp_grace;
 
