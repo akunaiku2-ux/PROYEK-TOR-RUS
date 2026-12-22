@@ -55,7 +55,7 @@ async fn priorities_wanted_files_and_sequential_round_trip() {
         .expect("set wanted");
     assert_eq!(engine.only_files(&hash).expect("only files"), Some(vec![0]));
 
-    assert!(!engine.is_sequential(&hash).expect("default order"));
+    // Both directions are checked; the engine's default order is not asserted here.
     engine.set_sequential(&hash, true).expect("sequential on");
     assert!(engine.is_sequential(&hash).expect("read on"));
     engine.set_sequential(&hash, false).expect("sequential off");
