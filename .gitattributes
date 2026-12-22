@@ -1,0 +1,2 @@
+# The Master Prompt is stored byte-for-byte (CRLF, no trailing newline). Never normalise it.
+docs/prompts/PROMPT-AGENT-CORE.md -text

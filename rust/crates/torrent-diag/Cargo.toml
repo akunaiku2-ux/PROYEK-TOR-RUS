@@ -1,0 +1,11 @@
+[package]
+name = "torrent-diag"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "Apache-2.0"
+publish = false
+description = "Network diagnostics and redacted logging (BAB 12)."
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,53 @@
+# ADR-0002: rqbit engine source and exact revision
+
+- Status: Accepted (M0)
+- Owner: AGENT-CORE
+
+## Context
+CORE-HC-02/03 require exactly one pure-Rust BitTorrent engine from the rqbit family, pinned to an
+exact SHA, licensed Apache-2.0. Two sources were audited (see `docs/core-audit.md`):
+
+1. `ikatson/rqbit` `main` = `f23bacdddcc5318caa813418b8eb1b1d7307faaa` (2026-11-03), version 9.0.x line.
+2. `anefzaoui/rqbit` branch `mdm/mse-spec-prime` = `088b5c987a2ded11c0141cbe806e570d11e90c4f`
+   (2026-12-13), workspace version **9.1.0**. It is 75 commits ahead of upstream `main` and contains
+   every fix branch of the fork (`mdm/*`), upstream PRs and the MSE/PE, BEP 19 web seeds, file
+   priorities, per-torrent limits and bind/interface options.
+
+## Decision
+Use **`anefzaoui/rqbit` at `088b5c987a2ded11c0141cbe806e570d11e90c4f`**, through a git dependency:
+
+```toml
+librqbit = { git = "https://github.com/anefzaoui/rqbit.git",
+             rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f",
+             default-features = false, features = ["rust-tls"] }
+```
+
+Rationale:
+- It is a strict superset of upstream `main` (`git rev-list` shows upstream `main` has 0 commits
+  that the tip lacks, and the tip includes all `mdm/*` fix branches). Option A of the Master Prompt.
+- The Apache-2.0 `LICENSE` at the tip is the upstream Igor Katson text; the workspace manifests say
+  `license = "Apache-2.0"`. The GPL-3.0 projects (`misterdownloadmanager`, `Maglev`,
+  `hyperstream-android`, `Orion-Store`) are not used as source; we only read their public issues.
+- Pinning by SHA means the dependency is immutable even if the branch moves.
+
+Rejected: `ikatson/rqbit` `main` (missing the 9.1.0 features listed above; fallback option B).
+
+## Known risks
+- **Missing upstream commits:** the chosen tip lacks upstream `f23bacdd` (lsd multi-registration),
+  `582a0d9c` (torrents silently not added under concurrent add; related to #711) and `7d70feaa`
+  (metrics). Accepted for M0 as a documented gap. M1 must test concurrent `add_torrent` (#711 test) and
+  either prove the behaviour is correct without `582a0d9c` or record a new decision (for example a
+  cherry-picked fork revision, which would need a new SHA and a new ADR). Pinning the fork's
+  `robustness-fixes` instead is rejected: it lacks MSE/PE, web seeds and file priorities.
+- The source is a fork branch, not a crates.io release. If the fork owner deletes the branch, the
+  commit remains reachable only while GitHub keeps it. Mitigation: a vendored copy under
+  `third_party/` is **not** done in M0; re-evaluate in M5 if the commit becomes unreachable.
+- `librqbit` manifests still list `openssl` in `[workspace.dependencies]`. It is not enabled with
+  `rust-tls`; CI asserts that `openssl-sys` is absent from `Cargo.lock` (see `ci-rust.yml`).
+- Upstream issues `#735` and `#773` are still open upstream. The fork's commits do not claim to fix
+  them; mitigation is in `torrent-engine` (ledger guard, BAB 7.3), not in the fork.
+
+## Consequences
+- `torrent-engine` is the only crate allowed to depend on `librqbit`. No `librqbit` type may appear in
+  any public API of `torrent-core` or `torrent-ffi` (adapter isolation, BAB 5/7).
+- Upgrading the rev requires a new ADR (or amendment) and a green `ci-rust.yml` run.

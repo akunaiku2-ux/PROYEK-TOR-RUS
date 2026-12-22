@@ -1,0 +1,103 @@
+name: ci-rust
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  fmt:
+    name: fmt
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    name: clippy
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Build and test workspace
+        run: cargo test --workspace
+      - name: Refuse OpenSSL in the dependency graph (CORE-HC-05)
+        run: |
+          if cargo tree -i openssl-sys --workspace -e normal 2>/dev/null; then
+            echo "::error::openssl-sys is in the dependency graph"
+            exit 1
+          fi
+          echo "no openssl-sys in the normal dependency graph"
+      - name: Refuse workspace inheritance in crates/ (CORE-HC-04)
+        run: |
+          if grep -R -n "workspace *= *true\|\.workspace *= *true" crates --include=Cargo.toml; then
+            echo "::error::workspace inheritance found"
+            exit 1
+          fi
+          echo "no workspace inheritance"
+
+  deny:
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: rust/Cargo.toml
+          command: check advisories licenses bans sources
+
+  lockfile:
+    name: lockfile artifact
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - name: Resolve dependencies
+        run: cargo generate-lockfile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cargo.lock
+          path: rust/Cargo.lock
+          if-no-files-found: error

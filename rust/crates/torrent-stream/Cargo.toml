@@ -1,0 +1,11 @@
+[package]
+name = "torrent-stream"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "Apache-2.0"
+publish = false
+description = "Loopback range server, stream-only cache and subtitles (BAB 10)."
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,7 @@
+[toolchain]
+# Exact pin decided in M0 (ADR-0004). Latest stable on 2026-12-22 is 1.100.1 (released 2026-11-27).
+# windows/rust-toolchain.toml must use the same value (see the Status Board).
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+targets = ["aarch64-linux-android"]
+profile = "minimal"
