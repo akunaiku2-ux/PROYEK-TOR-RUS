@@ -273,14 +273,20 @@ mod tests {
     fn stall_tracker_resets_on_any_gain() {
         let mut t = StallTracker::default();
         assert_eq!(t.observe(Duration::from_secs(0), 10), (0, Duration::ZERO));
-        assert_eq!(t.observe(Duration::from_secs(15), 10), (0, Duration::from_secs(15)));
+        assert_eq!(
+            t.observe(Duration::from_secs(15), 10),
+            (0, Duration::from_secs(15))
+        );
         assert_eq!(t.observe(Duration::from_secs(30), 11), (1, Duration::ZERO));
     }
 
     /// Bug #735 regression: the ledger has 80/100 pieces, the engine restored 72/100.
     #[test]
     fn bug_735_ledger_ahead_of_engine_requires_verification() {
-        assert_eq!(startup_decision(80, 72, false), StartupAction::VerifyCachedPieces);
+        assert_eq!(
+            startup_decision(80, 72, false),
+            StartupAction::VerifyCachedPieces
+        );
         assert_eq!(startup_decision(72, 72, false), StartupAction::Trust);
     }
 }

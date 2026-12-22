@@ -231,19 +231,28 @@ mod tests {
 
     #[test]
     fn seeding_stops_on_no_seed_ratio_and_time() {
-        let none = ShareLimits { ratio: None, seed_time_secs: None };
+        let none = ShareLimits {
+            ratio: None,
+            seed_time_secs: None,
+        };
         assert_eq!(seeding_stop_reason(false, true, none, 0, 10, 0), None);
         assert_eq!(
             seeding_stop_reason(true, true, none, 0, 10, 0),
             Some(SeedStopReason::NoSeed)
         );
-        let ratio = ShareLimits { ratio: Some(1.0), seed_time_secs: None };
+        let ratio = ShareLimits {
+            ratio: Some(1.0),
+            seed_time_secs: None,
+        };
         assert_eq!(seeding_stop_reason(true, false, ratio, 9, 10, 0), None);
         assert_eq!(
             seeding_stop_reason(true, false, ratio, 10, 10, 0),
             Some(SeedStopReason::RatioLimit)
         );
-        let time = ShareLimits { ratio: None, seed_time_secs: Some(60) };
+        let time = ShareLimits {
+            ratio: None,
+            seed_time_secs: Some(60),
+        };
         assert_eq!(
             seeding_stop_reason(true, false, time, 0, 10, 60),
             Some(SeedStopReason::SeedTimeLimit)

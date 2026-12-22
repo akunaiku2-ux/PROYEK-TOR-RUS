@@ -14,6 +14,8 @@ use torrent_db::Db;
 use torrent_db::repo::{self, NewTorrent};
 use torrent_engine::adapter::{Engine, EngineConfig, Progress};
 use torrent_engine::journal;
+use torrent_engine::journal::reconcile_startup;
+use torrent_engine::supervisor;
 use torrent_engine::ledger_guard::StartupAction;
 use torrent_engine::policy::MseMode;
 
@@ -143,10 +145,9 @@ async fn loopback_pause_reopen_resume_is_byte_exact() {
         .expect("throttle");
 
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
-    let checkpointer = tokio::spawn(journal::checkpoint_loop(
+    let checkpointer = tokio::spawn(supervisor::checkpoint_loop(
         Arc::clone(&leech1),
         Arc::clone(&db),
-        TORRENT_ID.to_owned(),
         hash.clone(),
         stop_rx,
     ));
@@ -159,7 +160,7 @@ async fn loopback_pause_reopen_resume_is_byte_exact() {
         !mid.finished,
         "throttle too weak for a mid-download pause: {mid:?}"
     );
-    let at_pause = journal::pause_with_flush(&leech1, &db, TORRENT_ID, &hash)
+    let at_pause = journal::pause_with_flush(&leech1, &db, &hash)
         .await
         .expect("pause with flush");
     assert!(
@@ -196,13 +197,14 @@ async fn loopback_pause_reopen_resume_is_byte_exact() {
         p.progress_bytes >= at_pause.progress_bytes
     })
     .await;
-    let action = journal::startup_action(&db, &hash, restored.progress_bytes, u64::from(PIECE_LEN))
-        .expect("startup check");
-    assert_eq!(action, Some(StartupAction::Trust));
+    let restored_have = leech2.have_pieces(&hash).expect("restored bitmask");
+    assert!(restored.progress_bytes >= at_pause.progress_bytes);
+    let action = reconcile_startup(&db, &hash, &restored_have).expect("startup check");
+    assert_eq!(action, StartupAction::Trust);
 
     leech2.unpause(&hash).await.expect("resume");
     wait_for(&leech2, &hash, Duration::from_secs(120), |p| p.finished).await;
-    journal::checkpoint(&leech2, &db, TORRENT_ID, &hash).expect("final checkpoint");
+    journal::checkpoint(&leech2, &db, &hash).expect("final checkpoint");
     let row = repo::get_torrent_by_hash(&db, &hash)
         .expect("query")
         .expect("row");

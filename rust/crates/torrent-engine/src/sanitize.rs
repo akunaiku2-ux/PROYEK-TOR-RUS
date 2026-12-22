@@ -228,21 +228,36 @@ mod tests {
         let ok = "a".repeat(240);
         assert!(sanitize_torrent_relative_path(&ok).is_ok());
         let too_long = "a".repeat(241);
-        assert!(matches!(sanitize_torrent_relative_path(&too_long), Err(SanitizeError::TooLong(241))));
+        assert!(matches!(
+            sanitize_torrent_relative_path(&too_long),
+            Err(SanitizeError::TooLong(241))
+        ));
         // Multi-byte characters count bytes, not characters: 121 x 'é' (2 bytes each) = 242 bytes.
         let multibyte = "é".repeat(121);
-        assert!(matches!(sanitize_torrent_relative_path(&multibyte), Err(SanitizeError::TooLong(242))));
+        assert!(matches!(
+            sanitize_torrent_relative_path(&multibyte),
+            Err(SanitizeError::TooLong(242))
+        ));
     }
 
     #[test]
     fn trailing_dot_and_space_are_stripped() {
-        assert_eq!(sanitize_torrent_relative_path("file. ").unwrap(), PathBuf::from("file"));
+        assert_eq!(
+            sanitize_torrent_relative_path("file. ").unwrap(),
+            PathBuf::from("file")
+        );
     }
 
     #[test]
     fn windows_reserved_with_extension_is_rejected() {
-        assert!(matches!(sanitize_torrent_relative_path("nul.mp4"), Err(SanitizeError::WindowsReserved(_))));
-        assert!(matches!(sanitize_torrent_relative_path("COM1.mkv"), Err(SanitizeError::WindowsReserved(_))));
+        assert!(matches!(
+            sanitize_torrent_relative_path("nul.mp4"),
+            Err(SanitizeError::WindowsReserved(_))
+        ));
+        assert!(matches!(
+            sanitize_torrent_relative_path("COM1.mkv"),
+            Err(SanitizeError::WindowsReserved(_))
+        ));
     }
 
     #[test]

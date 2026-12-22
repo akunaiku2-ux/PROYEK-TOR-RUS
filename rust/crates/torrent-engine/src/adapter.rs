@@ -19,7 +19,7 @@ use thiserror::Error;
 use tokio::sync::broadcast;
 
 use crate::events::EngineEvent;
-use crate::policy::MseMode;
+use crate::policy::{MseMode, tracker_edit_allowed};
 use crate::registry::{Registry, RegistryError};
 
 #[derive(Debug, Error)]
@@ -323,7 +323,9 @@ impl Engine {
     /// The returned info hash is unchanged. A torrent that was running is running again afterwards.
     /// Private torrents are refused.
     pub async fn replace_trackers(&self, hash: &str, trackers: Vec<String>) -> Result<String> {
-        if self.is_private(hash)? {
+        // Policy (BAB 7): private torrents accept no new trackers. Only trackers already in the
+        // metainfo are allowed, and this path never adds a new one, so private torrents are refused.
+        if !tracker_edit_allowed(self.is_private(hash)?, false) {
             return Err(EngineError::PrivateTorrent(hash.to_owned()));
         }
         let source = self
