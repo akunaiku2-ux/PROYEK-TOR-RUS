@@ -103,16 +103,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   lockfile:
-    name: lockfile artifact
+    # Commits rust/Cargo.lock once, when it is missing (CORE-HC: Cargo.lock must be committed).
+    # The lock is resolved here, in CI, because the sandbox has no cargo and no crates.io index access.
+    name: lockfile
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: rust
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.100.1
-      - name: Resolve dependencies
-        run: cargo generate-lockfile
+      - name: Resolve Cargo.lock when missing
+        working-directory: rust
+        run: |
+          if [ -f Cargo.lock ]; then
+            echo "Cargo.lock already committed; nothing to resolve"
+          else
+            cargo generate-lockfile
+          fi
+      - name: Commit the resolved lock on push (only when it was missing)
+        if: github.event_name == 'push' && hashFiles('rust/Cargo.lock') != '' && github.ref_type == 'branch'
+        run: |
+          if git ls-files --error-unmatch rust/Cargo.lock >/dev/null 2>&1; then
+            echo "already tracked"
+            exit 0
+          fi
+          git config user.name "alirin-ci"
+          git config user.email "ci@users.noreply.github.com"
+          git add rust/Cargo.lock
+          git commit -m "chore(deps): [CORE] record Cargo.lock resolved in CI"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
       - uses: actions/upload-artifact@v4
         with:
           name: Cargo.lock
