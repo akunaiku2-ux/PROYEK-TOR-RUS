@@ -1,0 +1,49 @@
+name: Release — Android arm64 APK + Windows x64 Portable ZIP
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    uses: ./.github/workflows/ci-android-arm64.yml
+    secrets: inherit
+
+  windows:
+    uses: ./.github/workflows/ci-windows.yml
+
+  publish-release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-arm64-apk
+          path: release-assets
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-x64-portable
+          path: release-assets
+
+      - name: Build combined SHA256SUMS.txt
+        run: |
+          cd release-assets
+          rm -f SHA256SUMS-windows.txt
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/*.apk
+            release-assets/*.zip
+            release-assets/SHA256SUMS.txt
