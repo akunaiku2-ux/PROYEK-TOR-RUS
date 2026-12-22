@@ -17,6 +17,9 @@ jobs:
   fmt:
     name: fmt
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     defaults:
       run:
         working-directory: rust
@@ -25,11 +28,24 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt
-      - run: cargo fmt --all -- --check
+      - name: Check formatting
+        run: |
+          set -o pipefail
+          cargo fmt --all -- --check 2>&1 | tee "${{ github.workspace }}/ci-fmt.txt"
+      - name: Post fmt output to the pull request on failure
+        if: failure() && github.event.pull_request.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo "fmt failed (last 60 KB of output)"; echo '```'; tail -c 60000 "${{ github.workspace }}/ci-fmt.txt"; echo '```'; } > "${{ github.workspace }}/comment.md"
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file "${{ github.workspace }}/comment.md"
 
   clippy:
     name: clippy
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     defaults:
       run:
         working-directory: rust
@@ -41,11 +57,24 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Clippy (deny warnings)
+        run: |
+          set -o pipefail
+          cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tee "${{ github.workspace }}/ci-clippy.txt"
+      - name: Post clippy output to the pull request on failure
+        if: failure() && github.event.pull_request.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo "clippy failed (last 60 KB of output)"; echo '```'; tail -c 60000 "${{ github.workspace }}/ci-clippy.txt"; echo '```'; } > "${{ github.workspace }}/comment.md"
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file "${{ github.workspace }}/comment.md"
 
   test:
     name: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     defaults:
       run:
         working-directory: rust
@@ -56,7 +85,16 @@ jobs:
         with:
           workspaces: rust
       - name: Build and test workspace
-        run: cargo test --workspace
+        run: |
+          set -o pipefail
+          cargo test --workspace 2>&1 | tee "${{ github.workspace }}/ci-test.txt"
+      - name: Post test output to the pull request on failure
+        if: failure() && github.event.pull_request.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo "test failed (last 60 KB of output)"; echo '```'; tail -c 60000 "${{ github.workspace }}/ci-test.txt"; echo '```'; } > "${{ github.workspace }}/comment.md"
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file "${{ github.workspace }}/comment.md"
       - name: Refuse OpenSSL in the dependency graph (CORE-HC-05)
         run: |
           if cargo tree -i openssl-sys --workspace -e normal 2>/dev/null; then

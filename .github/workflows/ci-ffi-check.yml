@@ -84,6 +84,9 @@ jobs:
     name: torrent-core (x86_64-pc-windows-msvc)
     runs-on: windows-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -98,4 +101,15 @@ jobs:
           workspaces: rust
           key: windows-core-check
       - name: Type-check torrent-core on Windows x64 MSVC
-        run: cargo check --manifest-path rust/Cargo.toml --target x86_64-pc-windows-msvc -p torrent-core --locked
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo check --manifest-path rust/Cargo.toml --target x86_64-pc-windows-msvc -p torrent-core --locked 2>&1 | tee "ci-win.txt"
+      - name: Post windows-core-check output to the pull request on failure
+        if: failure() && github.event.pull_request.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          { echo "windows-core-check failed (last 60 KB of output)"; echo '```'; tail -c 60000 "ci-win.txt"; echo '```'; } > "comment.md"
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file "comment.md"
