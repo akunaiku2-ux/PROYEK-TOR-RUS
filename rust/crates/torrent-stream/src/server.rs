@@ -89,7 +89,11 @@ impl StreamServer {
 
     /// Grant an external player access to `path` for `ttl_secs` (clamped to 15 min ..= 24 h,
     /// default 6 h). Returns the URL.
-    pub fn grant_external(&self, path: &Path, ttl_secs: Option<u64>) -> Result<String, ServerError> {
+    pub fn grant_external(
+        &self,
+        path: &Path,
+        ttl_secs: Option<u64>,
+    ) -> Result<String, ServerError> {
         let lifetime_ms = clamp_external_ttl(ttl_secs).saturating_mul(1000);
         let expires_at_ms = now_ms().saturating_add(lifetime_ms);
         let token = self
@@ -114,7 +118,12 @@ impl StreamServer {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let encoded = utf8_percent_encode(&name, NON_ALPHANUMERIC).to_string();
-        format!("http://127.0.0.1:{}/{}/{}", self.addr.port(), token, encoded)
+        format!(
+            "http://127.0.0.1:{}/{}/{}",
+            self.addr.port(),
+            token,
+            encoded
+        )
     }
 
     fn lock(&self) -> MutexGuard<'_, TokenRegistry> {
@@ -151,10 +160,20 @@ async fn serve_connection(mut socket: TcpStream, shared: Arc<Shared>) -> io::Res
 
     let head_only = method == "HEAD";
     if method != "GET" && !head_only {
-        return respond(&mut socket, 405, "Method Not Allowed", &[("Allow", "GET, HEAD")]).await;
+        return respond(
+            &mut socket,
+            405,
+            "Method Not Allowed",
+            &[("Allow", "GET, HEAD".to_owned())],
+        )
+        .await;
     }
 
-    let token = target.trim_start_matches('/').split('/').next().unwrap_or("");
+    let token = target
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or("");
     let granted = {
         let reg = shared.tokens.lock().unwrap_or_else(|p| p.into_inner());
         reg.validate(token, now_ms()).map(|g| g.path.clone())
@@ -170,7 +189,17 @@ async fn serve_connection(mut socket: TcpStream, shared: Arc<Shared>) -> io::Res
 
     match parse_range(range_header.as_deref(), total) {
         RangeOutcome::Full => {
-            send_file(&mut socket, &path, mime, Status::Ok, None, 0, total, head_only).await
+            send_file(
+                &mut socket,
+                &path,
+                mime,
+                Status::Ok,
+                None,
+                0,
+                total,
+                head_only,
+            )
+            .await
         }
         RangeOutcome::Partial { start, end } => {
             let len = end - start + 1;
@@ -246,7 +275,9 @@ async fn send_file(
     if let Some(range) = content_range {
         head.push_str(&format!("Content-Range: {range}\r\n"));
     }
-    head.push_str("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n");
+    head.push_str(
+        "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+    );
     socket.write_all(head.as_bytes()).await?;
     if head_only || len == 0 {
         return socket.shutdown().await;

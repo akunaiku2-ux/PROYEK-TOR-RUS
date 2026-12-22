@@ -63,7 +63,10 @@ async fn full_get_returns_whole_file_with_security_headers() {
     assert_eq!(header(&head, "Content-Length").as_deref(), Some("10000"));
     assert_eq!(header(&head, "Content-Type").as_deref(), Some("video/mp4"));
     assert_eq!(header(&head, "Cache-Control").as_deref(), Some("no-store"));
-    assert_eq!(header(&head, "X-Content-Type-Options").as_deref(), Some("nosniff"));
+    assert_eq!(
+        header(&head, "X-Content-Type-Options").as_deref(),
+        Some("nosniff")
+    );
     assert_eq!(body, data);
 }
 
@@ -75,7 +78,10 @@ async fn closed_range_returns_206_with_content_range() {
     let (_, target) = token_and_target(&url);
     let (head, body) = raw(server.local_addr(), &get(&target, Some("bytes=0-99"))).await;
     assert!(head.starts_with("HTTP/1.1 206 Partial Content"), "{head}");
-    assert_eq!(header(&head, "Content-Range").as_deref(), Some("bytes 0-99/10000"));
+    assert_eq!(
+        header(&head, "Content-Range").as_deref(),
+        Some("bytes 0-99/10000")
+    );
     assert_eq!(header(&head, "Content-Length").as_deref(), Some("100"));
     assert_eq!(body, data[..100]);
 }
@@ -88,7 +94,10 @@ async fn suffix_range_reads_the_tail_for_container_indexes() {
     let (_, target) = token_and_target(&url);
     let (head, body) = raw(server.local_addr(), &get(&target, Some("bytes=-10"))).await;
     assert!(head.starts_with("HTTP/1.1 206"), "{head}");
-    assert_eq!(header(&head, "Content-Range").as_deref(), Some("bytes 9990-9999/10000"));
+    assert_eq!(
+        header(&head, "Content-Range").as_deref(),
+        Some("bytes 9990-9999/10000")
+    );
     assert_eq!(body, data[LEN - 10..]);
 }
 
@@ -100,7 +109,10 @@ async fn unsatisfiable_range_is_416_with_total() {
     let (_, target) = token_and_target(&url);
     let (head, body) = raw(server.local_addr(), &get(&target, Some("bytes=20000-"))).await;
     assert!(head.starts_with("HTTP/1.1 416"), "{head}");
-    assert_eq!(header(&head, "Content-Range").as_deref(), Some("bytes */10000"));
+    assert_eq!(
+        header(&head, "Content-Range").as_deref(),
+        Some("bytes */10000")
+    );
     assert!(body.is_empty());
 }
 

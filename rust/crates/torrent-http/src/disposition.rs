@@ -56,7 +56,10 @@ fn unquote(value: &str) -> &str {
 fn last_path_segment(url_path: &str) -> Option<String> {
     let path = url_path.split('?').next().unwrap_or("");
     let segment = path.rsplit('/').find(|s| !s.is_empty())?;
-    percent_decode_str(segment).decode_utf8().ok().map(|s| s.into_owned())
+    percent_decode_str(segment)
+        .decode_utf8()
+        .ok()
+        .map(|s| s.into_owned())
 }
 
 /// Reduce a name to one safe base name, or `None` if nothing usable is left.
@@ -125,8 +128,14 @@ mod tests {
 
     #[test]
     fn traversal_is_stripped_to_a_base_name() {
-        assert_eq!(sanitize_basename("../../etc/passwd").as_deref(), Some("passwd"));
-        assert_eq!(sanitize_basename("..\\..\\boot.ini").as_deref(), Some("boot.ini"));
+        assert_eq!(
+            sanitize_basename("../../etc/passwd").as_deref(),
+            Some("passwd")
+        );
+        assert_eq!(
+            sanitize_basename("..\\..\\boot.ini").as_deref(),
+            Some("boot.ini")
+        );
         assert_eq!(sanitize_basename("..").as_deref(), None);
         assert_eq!(sanitize_basename("a\0b").as_deref(), Some("ab"));
     }
@@ -140,7 +149,10 @@ mod tests {
 
     #[test]
     fn trailing_dots_and_forbidden_characters_are_removed() {
-        assert_eq!(sanitize_basename("name?.mp4. ").as_deref(), Some("name.mp4"));
+        assert_eq!(
+            sanitize_basename("name?.mp4. ").as_deref(),
+            Some("name.mp4")
+        );
     }
 
     #[test]

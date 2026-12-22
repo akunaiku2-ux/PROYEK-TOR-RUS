@@ -57,7 +57,10 @@ async fn respond(
     body: &[u8],
     send_body: bool,
 ) -> std::io::Result<()> {
-    let mut head = format!("HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
+    let mut head = format!(
+        "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n",
+        body.len()
+    );
     for (name, value) in headers {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
@@ -90,7 +93,14 @@ async fn handle(mut socket: TcpStream, mock: Mock) -> std::io::Result<()> {
 
     if method == "GET" && mock.fail_gets.load(Ordering::SeqCst) > 0 {
         mock.fail_gets.fetch_sub(1, Ordering::SeqCst);
-        return respond(&mut socket, "503 Service Unavailable", &[("Retry-After".into(), "0".into())], b"", true).await;
+        return respond(
+            &mut socket,
+            "503 Service Unavailable",
+            &[("Retry-After".into(), "0".into())],
+            b"",
+            true,
+        )
+        .await;
     }
 
     if method == "HEAD" {
@@ -101,7 +111,11 @@ async fn handle(mut socket: TcpStream, mock: Mock) -> std::io::Result<()> {
         let spec = r.strip_prefix("bytes=")?;
         let (s, e) = spec.split_once('-')?;
         let start: usize = s.parse().ok()?;
-        let end: usize = if e.is_empty() { total - 1 } else { e.parse().ok()? };
+        let end: usize = if e.is_empty() {
+            total - 1
+        } else {
+            e.parse().ok()?
+        };
         Some((start, end.min(total - 1)))
     });
     match parsed {
@@ -110,7 +124,14 @@ async fn handle(mut socket: TcpStream, mock: Mock) -> std::io::Result<()> {
                 "Content-Range".to_owned(),
                 format!("bytes {start}-{end}/{total}"),
             ));
-            respond(&mut socket, "206 Partial Content", &headers, &mock.body[start..=end], true).await
+            respond(
+                &mut socket,
+                "206 Partial Content",
+                &headers,
+                &mock.body[start..=end],
+                true,
+            )
+            .await
         }
         None => respond(&mut socket, "200 OK", &headers, &mock.body, true).await,
     }
@@ -172,7 +193,10 @@ async fn segmented_download_is_byte_exact_and_verified() {
     let got = std::fs::read(&path).expect("read result");
     assert_eq!(got.len(), body.len());
     assert_eq!(got, body, "bytes differ");
-    assert!(!dir.join("image.bin.part").exists(), "part file must be renamed");
+    assert!(
+        !dir.join("image.bin.part").exists(),
+        "part file must be renamed"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -199,7 +223,9 @@ async fn transient_503_is_retried_then_succeeds() {
     let port = start(mock(body.clone(), None, 1)).await;
     let dir = scratch("retry");
     let url = format!("http://127.0.0.1:{port}/r/small.bin");
-    let path = download(&url, &dir, &Options::default()).await.expect("retry succeeds");
+    let path = download(&url, &dir, &Options::default())
+        .await
+        .expect("retry succeeds");
     assert_eq!(std::fs::read(&path).unwrap(), body);
     let _ = std::fs::remove_dir_all(&dir);
 }

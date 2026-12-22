@@ -83,28 +83,46 @@ mod tests {
     #[test]
     fn absent_or_foreign_unit_is_full() {
         assert_eq!(parse_range(None, 100), RangeOutcome::Full);
-        assert_eq!(parse_range(Some("items=0-1"), 100), RangeOutcome::Full);
-        assert_eq!(parse_range(Some("bytes=abc"), 100), RangeOutcome::Full);
+        assert_eq!(
+            parse_range(Some("items=0-1"), 100),
+            RangeOutcome::Full
+        );
+        assert_eq!(
+            parse_range(Some("bytes=abc"), 100),
+            RangeOutcome::Full
+        );
     }
 
     #[test]
     fn closed_open_and_suffix_ranges() {
         assert_eq!(
             parse_range(Some("bytes=0-1023"), 5000),
-            RangeOutcome::Partial { start: 0, end: 1023 }
+            RangeOutcome::Partial {
+                start: 0,
+                end: 1023
+            }
         );
         assert_eq!(
             parse_range(Some("bytes=500-"), 1000),
-            RangeOutcome::Partial { start: 500, end: 999 }
+            RangeOutcome::Partial {
+                start: 500,
+                end: 999
+            }
         );
         assert_eq!(
             parse_range(Some("bytes=-500"), 1000),
-            RangeOutcome::Partial { start: 500, end: 999 }
+            RangeOutcome::Partial {
+                start: 500,
+                end: 999
+            }
         );
         // A suffix longer than the file is the whole file.
         assert_eq!(
             parse_range(Some("bytes=-5000"), 1000),
-            RangeOutcome::Partial { start: 0, end: 999 }
+            RangeOutcome::Partial {
+                start: 0,
+                end: 999
+            }
         );
     }
 
@@ -112,33 +130,60 @@ mod tests {
     fn end_is_clamped_and_single_byte_works() {
         assert_eq!(
             parse_range(Some("bytes=0-0"), 10),
-            RangeOutcome::Partial { start: 0, end: 0 }
+            RangeOutcome::Partial {
+                start: 0,
+                end: 0
+            }
         );
         assert_eq!(
             parse_range(Some("bytes=5-999"), 10),
-            RangeOutcome::Partial { start: 5, end: 9 }
+            RangeOutcome::Partial {
+                start: 5,
+                end: 9
+            }
         );
     }
 
     #[test]
     fn unsatisfiable_cases_are_416() {
-        assert_eq!(parse_range(Some("bytes=999999999-"), 100), RangeOutcome::Unsatisfiable);
-        assert_eq!(parse_range(Some("bytes=500-100"), 1000), RangeOutcome::Unsatisfiable);
-        assert_eq!(parse_range(Some("bytes=-0"), 1000), RangeOutcome::Unsatisfiable);
-        assert_eq!(parse_range(Some("bytes=0-10"), 0), RangeOutcome::Unsatisfiable);
-        assert_eq!(parse_range(Some("bytes=-5"), 0), RangeOutcome::Unsatisfiable);
+        assert_eq!(
+            parse_range(Some("bytes=999999999-"), 100),
+            RangeOutcome::Unsatisfiable
+        );
+        assert_eq!(
+            parse_range(Some("bytes=500-100"), 1000),
+            RangeOutcome::Unsatisfiable
+        );
+        assert_eq!(
+            parse_range(Some("bytes=-0"), 1000),
+            RangeOutcome::Unsatisfiable
+        );
+        assert_eq!(
+            parse_range(Some("bytes=0-10"), 0),
+            RangeOutcome::Unsatisfiable
+        );
+        assert_eq!(
+            parse_range(Some("bytes=-5"), 0),
+            RangeOutcome::Unsatisfiable
+        );
     }
 
     #[test]
     fn multi_range_is_full_file() {
-        assert_eq!(parse_range(Some("bytes=0-10, 20-30"), 100), RangeOutcome::Full);
+        assert_eq!(
+            parse_range(Some("bytes=0-10, 20-30"), 100),
+            RangeOutcome::Full
+        );
     }
 
     #[test]
     fn unit_is_case_insensitive() {
         assert_eq!(
             parse_range(Some("Bytes=0-9"), 100),
-            RangeOutcome::Partial { start: 0, end: 9 }
+            RangeOutcome::Partial {
+                start: 0,
+                end: 9
+            }
         );
     }
 }

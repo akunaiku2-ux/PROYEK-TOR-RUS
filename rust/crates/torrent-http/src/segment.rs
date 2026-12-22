@@ -27,7 +27,11 @@ pub fn plan(total: u64, connections: usize) -> Vec<Segment> {
     let mut out = Vec::with_capacity(n);
     let mut start = 0u64;
     for i in 0..n {
-        let end = if i + 1 == n { total - 1 } else { start + base - 1 };
+        let end = if i + 1 == n {
+            total - 1
+        } else {
+            start + base - 1
+        };
         out.push(Segment { start, end });
         start = end + 1;
     }
@@ -197,10 +201,7 @@ mod tests {
 
     #[test]
     fn nothing_is_stolen_below_the_split_threshold() {
-        let mut table = Table::new(&[Segment {
-            start: 0,
-            end: MIB,
-        }]);
+        let mut table = Table::new(&[Segment { start: 0, end: MIB }]);
         assert_eq!(table.claim(), Some(0));
         assert_eq!(table.claim(), None);
     }

@@ -51,7 +51,8 @@ pub async fn probe(url: &Url) -> Result<Probe, HttpError> {
     }
     let (total, accept_ranges) = if resp.status == 206 {
         (
-            resp.header("Content-Range").and_then(total_from_content_range),
+            resp.header("Content-Range")
+                .and_then(total_from_content_range),
             true,
         )
     } else {
@@ -133,9 +134,7 @@ async fn segmented(
             Err(_) => Err(HttpError::Incomplete),
         };
         if let Err(e) = outcome {
-            if first_error.is_none() {
-                first_error = Some(e);
-            }
+            first_error.get_or_insert(e);
         }
     }
     if let Some(e) = first_error {
@@ -147,11 +146,7 @@ async fn segmented(
     Ok(())
 }
 
-async fn worker(
-    table: Arc<Mutex<Table>>,
-    url: Arc<Url>,
-    part: PathBuf,
-) -> Result<(), HttpError> {
+async fn worker(table: Arc<Mutex<Table>>, url: Arc<Url>, part: PathBuf) -> Result<(), HttpError> {
     let mut file = tokio::fs::OpenOptions::new()
         .write(true)
         .open(&part)

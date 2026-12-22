@@ -116,9 +116,16 @@ mod tests {
 
     #[test]
     fn chunked_and_malformed_are_refused() {
-        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
-        assert!(matches!(parse_response(chunked), Err(HttpError::ChunkedUnsupported)));
-        assert!(matches!(parse_response(b"garbage"), Err(HttpError::MalformedResponse)));
+        let chunked =
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+        assert!(matches!(
+            parse_response(chunked),
+            Err(HttpError::ChunkedUnsupported)
+        ));
+        assert!(matches!(
+            parse_response(b"garbage"),
+            Err(HttpError::MalformedResponse)
+        ));
     }
 
     #[test]

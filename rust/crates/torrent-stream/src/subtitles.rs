@@ -113,7 +113,11 @@ mod tests {
         let paths: Vec<&str> = found.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(
             paths,
-            vec!["Movie.2026.en.srt", "Movie.2026.id.srt", "Subs/Indonesian.srt"]
+            vec![
+                "Movie.2026.en.srt",
+                "Movie.2026.id.srt",
+                "Subs/Indonesian.srt"
+            ]
         );
         assert_eq!(found[1].language, Some("id"));
         // "Indonesian" is not a recognised tag, so the language stays unknown.

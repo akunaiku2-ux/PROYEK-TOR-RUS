@@ -25,7 +25,9 @@ pub fn clamp_grace(secs: u64) -> u64 {
 /// An entry is never chosen while it is pinned or has an open handle, so a file that is being
 /// watched is not removed. The result may still exceed the quota when nothing else can go.
 pub fn eviction_plan(entries: &[CacheEntry], quota_bytes: u64) -> Vec<String> {
-    let mut used: u64 = entries.iter().fold(0u64, |acc, e| acc.saturating_add(e.bytes));
+    let mut used: u64 = entries
+        .iter()
+        .fold(0u64, |acc, e| acc.saturating_add(e.bytes));
     if used <= quota_bytes {
         return Vec::new();
     }

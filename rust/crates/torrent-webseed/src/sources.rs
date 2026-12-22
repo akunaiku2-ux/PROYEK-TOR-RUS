@@ -57,7 +57,12 @@ pub struct Span {
 ///
 /// `files` lists `(offset, length)` of each file in the torrent's byte stream, in order. The last
 /// piece may be shorter than `piece_len`.
-pub fn piece_spans(piece_index: u64, piece_len: u64, total: u64, files: &[(u64, u64)]) -> Vec<Span> {
+pub fn piece_spans(
+    piece_index: u64,
+    piece_len: u64,
+    total: u64,
+    files: &[(u64, u64)],
+) -> Vec<Span> {
     if piece_len == 0 {
         return Vec::new();
     }
@@ -117,7 +122,10 @@ mod tests {
         let base = Url::parse("https://mirror.example/pub/").unwrap();
         for bad in ["..", ".", "a/b", "a\\b", "x\0y", ""] {
             assert!(
-                matches!(file_url(&base, false, &[bad]), Err(WebSeedError::UnsafeComponent)),
+                matches!(
+                    file_url(&base, false, &[bad]),
+                    Err(WebSeedError::UnsafeComponent)
+                ),
                 "{bad:?} must be refused"
             );
         }

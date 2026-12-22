@@ -16,14 +16,14 @@ pub const EXTERNAL_TTL_MAX_SECS: u64 = 24 * 3600;
 
 #[derive(Debug, Error)]
 pub enum TokenError {
-    #[error("system random source unavailable: {0}")]
-    Random(#[from] getrandom::Error),
+    #[error("system random source unavailable")]
+    Random,
 }
 
 /// Generate a new token: 16 random bytes, 32 lowercase hex characters.
 pub fn new_token() -> Result<String, TokenError> {
     let mut bytes = [0u8; TOKEN_BYTES];
-    getrandom::getrandom(&mut bytes)?;
+    getrandom::getrandom(&mut bytes).map_err(|_| TokenError::Random)?;
     Ok(hex_lower(&bytes))
 }
 
@@ -168,7 +168,12 @@ mod tests {
     fn internal_grant_is_revoked_with_its_session() {
         let mut reg = TokenRegistry::default();
         let t = reg
-            .grant(PathBuf::from("/x"), Kind::Internal { session_id: "s1".into() })
+            .grant(
+                PathBuf::from("/x"),
+                Kind::Internal {
+                    session_id: "s1".into(),
+                },
+            )
             .unwrap();
         assert!(reg.validate(&t, 0).is_some());
         reg.close_session("s1");
@@ -180,7 +185,12 @@ mod tests {
     fn external_grant_expires_and_can_be_revoked() {
         let mut reg = TokenRegistry::default();
         let t = reg
-            .grant(PathBuf::from("/x"), Kind::External { expires_at_ms: 1_000 })
+            .grant(
+                PathBuf::from("/x"),
+                Kind::External {
+                    expires_at_ms: 1_000,
+                },
+            )
             .unwrap();
         assert!(reg.validate(&t, 999).is_some());
         assert!(reg.validate(&t, 1_000).is_none());
@@ -188,7 +198,12 @@ mod tests {
         assert_eq!(reg.len(), 0);
 
         let t2 = reg
-            .grant(PathBuf::from("/y"), Kind::External { expires_at_ms: u64::MAX })
+            .grant(
+                PathBuf::from("/y"),
+                Kind::External {
+                    expires_at_ms: u64::MAX,
+                },
+            )
             .unwrap();
         assert!(reg.revoke(&t2));
         assert!(reg.validate(&t2, 0).is_none());
@@ -198,8 +213,13 @@ mod tests {
     #[test]
     fn wrong_token_never_matches() {
         let mut reg = TokenRegistry::default();
-        reg.grant(PathBuf::from("/x"), Kind::Internal { session_id: "s".into() })
-            .unwrap();
+        reg.grant(
+            PathBuf::from("/x"),
+            Kind::Internal {
+                session_id: "s".into(),
+            },
+        )
+        .unwrap();
         assert!(reg.validate(&"0".repeat(32), 0).is_none());
         assert!(reg.validate("", 0).is_none());
     }

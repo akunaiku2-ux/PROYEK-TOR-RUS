@@ -57,7 +57,13 @@ mod tests {
     fn retry_after_is_honoured_when_longer() {
         assert_eq!(retry_after(" 30 "), Some(Duration::from_secs(30)));
         assert_eq!(retry_after("Wed, 21 Oct"), None);
-        assert_eq!(delay(0, Some(Duration::from_secs(10))), Duration::from_secs(10));
-        assert_eq!(delay(3, Some(Duration::from_secs(1))), Duration::from_secs(8));
+        assert_eq!(
+            delay(0, Some(Duration::from_secs(10))),
+            Duration::from_secs(10)
+        );
+        assert_eq!(
+            delay(3, Some(Duration::from_secs(1))),
+            Duration::from_secs(8)
+        );
     }
 }
