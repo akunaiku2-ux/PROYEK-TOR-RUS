@@ -353,3 +353,97 @@ pub fn set_setting_json(db: &Db, key: &str, value_json: &str, now_ms: i64) -> Re
         Ok(())
     })
 }
+
+/// One streamed file of the stream-only cache (BAB 10.4, `stream_cache_entries`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamEntryRow {
+    pub id: String,
+    /// The ledger id of the torrent (`torrents.id`), not the info hash.
+    pub torrent_id: String,
+    pub file_index: i64,
+    pub local_path: String,
+    /// Verified bytes on disk. Never a file size (CORE-HC-13).
+    pub allocated_bytes: i64,
+    pub keep_pinned: bool,
+    pub active_handles: i64,
+    pub last_accessed_at_ms: i64,
+    pub created_at_ms: i64,
+}
+
+/// Insert or update one stream cache entry. `created_at_ms` is kept from the first insert.
+pub fn upsert_stream_entry(db: &Db, row: &StreamEntryRow) -> Result<()> {
+    db.with_conn(|conn| {
+        conn.execute(
+            "INSERT INTO stream_cache_entries (
+                 id, torrent_id, file_index, local_path, allocated_bytes,
+                 keep_pinned, active_handles, last_accessed_at_ms, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(id) DO UPDATE SET
+                 local_path = excluded.local_path,
+                 allocated_bytes = excluded.allocated_bytes,
+                 keep_pinned = excluded.keep_pinned,
+                 active_handles = excluded.active_handles,
+                 last_accessed_at_ms = excluded.last_accessed_at_ms",
+            params![
+                row.id,
+                row.torrent_id,
+                row.file_index,
+                row.local_path,
+                row.allocated_bytes,
+                i64::from(row.keep_pinned),
+                row.active_handles,
+                row.last_accessed_at_ms,
+                row.created_at_ms,
+            ],
+        )?;
+        Ok(())
+    })
+}
+
+/// Every stream cache entry, sorted by id.
+pub fn list_stream_entries(db: &Db) -> Result<Vec<StreamEntryRow>> {
+    db.with_conn(|conn| {
+        let mut stmt = conn.prepare(
+            "SELECT id, torrent_id, file_index, local_path, allocated_bytes, keep_pinned,
+                    active_handles, last_accessed_at_ms, created_at_ms
+             FROM stream_cache_entries ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(StreamEntryRow {
+                id: r.get(0)?,
+                torrent_id: r.get(1)?,
+                file_index: r.get(2)?,
+                local_path: r.get(3)?,
+                allocated_bytes: r.get(4)?,
+                keep_pinned: r.get::<_, i64>(5)? != 0,
+                active_handles: r.get(6)?,
+                last_accessed_at_ms: r.get(7)?,
+                created_at_ms: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    })
+}
+
+/// Delete one stream cache entry. Deleting a missing entry is not an error.
+pub fn delete_stream_entry(db: &Db, id: &str) -> Result<()> {
+    db.with_conn(|conn| {
+        conn.execute(
+            "DELETE FROM stream_cache_entries WHERE id = ?1",
+            params![id],
+        )?;
+        Ok(())
+    })
+}
+
+/// Change a torrent's run mode (`download` or `stream_only`, BAB 10.4 `keep_streamed_file`).
+pub fn set_run_mode(db: &Db, id: &str, mode: &str) -> Result<()> {
+    if mode != "download" && mode != "stream_only" {
+        return Err(DbError::InvalidValue(format!("run_mode {mode}")));
+    }
+    update_one(
+        db,
+        "UPDATE torrents SET run_mode = ?2 WHERE id = ?1",
+        params![id, mode],
+    )
+}

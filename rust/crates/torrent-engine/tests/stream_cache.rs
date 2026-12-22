@@ -4,6 +4,10 @@ use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use std::sync::Arc;
+
+use torrent_db::Db;
+use torrent_db::repo::{self, NewTorrent};
 use torrent_engine::adapter::{Engine, EngineConfig, Progress};
 use torrent_engine::policy::MseMode;
 use torrent_engine::stream_book::StreamCacheConfig;
@@ -83,6 +87,33 @@ async fn engine_with_cache(dir: &Path, quota_bytes: u64) -> Engine {
     .expect("start engine")
 }
 
+/// Attach a ledger and record the torrent in it, as the core facade does before streaming.
+fn attach_ledger(engine: &Engine, dir: &Path, hash: &str) -> Arc<Db> {
+    let db = Arc::new(Db::open_in_memory().expect("db"));
+    engine
+        .attach_stream_ledger(Arc::clone(&db))
+        .expect("attach ledger");
+    repo::insert_torrent(
+        &db,
+        &NewTorrent {
+            id: "torrent-1".into(),
+            info_hash_hex: hash.into(),
+            name: NAME.into(),
+            source_kind: "torrent_file".into(),
+            save_dir: dir.join("cache").display().to_string(),
+            run_mode: "stream_only".into(),
+            state: "downloading".into(),
+            total_bytes: FILE_LEN as i64,
+            selected_bytes: FILE_LEN as i64,
+            piece_count: FILE_LEN.div_ceil(PIECE_LEN as usize) as i64,
+            piece_length_bytes: i64::from(PIECE_LEN),
+            added_at_ms: 0,
+        },
+    )
+    .expect("insert torrent");
+    db
+}
+
 /// Put the verified data where a replay would find it, as a previous stream would have left it.
 fn seed_cache(dir: &Path, hash: &str, data: &[u8]) {
     let folder = dir.join("cache").join("stream_tmp").join(hash);
@@ -101,6 +132,7 @@ async fn warm_up_restores_priorities_and_quota_evicts_the_idle_file() {
     // A quota of one byte: once the stream closes, the file is over quota and gets evicted.
     // The engine clears stale stream-only files when it starts, so the cache is seeded after.
     let engine = engine_with_cache(&dir, 1).await;
+    let db = attach_ledger(&engine, &dir, &hash);
     seed_cache(&dir, &hash, &data);
     let added = engine
         .add_stream_only_bytes(torrent, false)
@@ -132,6 +164,16 @@ async fn warm_up_restores_priorities_and_quota_evicts_the_idle_file() {
     assert_eq!(removed, vec![hash.clone()]);
     assert!(engine.progress(&hash).is_err(), "torrent is gone");
     assert!(
+        repo::list_stream_entries(&db).expect("entries").is_empty(),
+        "the ledger forgets the cache rows"
+    );
+    assert!(
+        repo::get_torrent_by_hash(&db, &hash)
+            .expect("row")
+            .is_none(),
+        "the ledger forgets the torrent"
+    );
+    assert!(
         !dir.join("cache").join("stream_tmp").join(&hash).exists(),
         "stream-only files are deleted"
     );
@@ -149,6 +191,7 @@ async fn open_stream_protects_files_and_keep_moves_them_into_downloads() {
     let (torrent, hash) = make_torrent(&dir, &data).await;
 
     let engine = engine_with_cache(&dir, 1).await;
+    let db = attach_ledger(&engine, &dir, &hash);
     seed_cache(&dir, &hash, &data);
     engine
         .add_stream_only_bytes(torrent, false)
@@ -180,9 +223,87 @@ async fn open_stream_protects_files_and_keep_moves_them_into_downloads() {
     );
     let p = wait_finished(&engine, &hash).await;
     assert_eq!(p.progress_bytes, FILE_LEN as u64);
+    let row = repo::get_torrent_by_hash(&db, &hash)
+        .expect("row")
+        .expect("torrent still in the ledger");
+    assert_eq!(
+        row.run_mode, "download",
+        "keep turns the torrent into a download"
+    );
+    assert!(repo::list_stream_entries(&db).expect("entries").is_empty());
     let removed = engine.sweep_stream_cache().await.expect("sweep again");
     assert!(removed.is_empty(), "a kept torrent is never evicted");
 
+    engine.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restart_restores_the_index_from_the_ledger_and_removes_orphans() {
+    let dir = std::env::temp_dir().join(format!("alirin-restart-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let data = payload();
+    let (torrent, hash) = make_torrent(&dir, &data).await;
+    let db = Arc::new(Db::open_in_memory().expect("db"));
+
+    // First run: stream once, so the cache index and the verified byte count are written.
+    {
+        let engine = engine_with_cache(&dir, 1 << 40).await;
+        engine
+            .attach_stream_ledger(Arc::clone(&db))
+            .expect("attach");
+        repo::insert_torrent(
+            &db,
+            &NewTorrent {
+                id: "torrent-1".into(),
+                info_hash_hex: hash.clone(),
+                name: NAME.into(),
+                source_kind: "torrent_file".into(),
+                save_dir: dir.join("cache").display().to_string(),
+                run_mode: "stream_only".into(),
+                state: "downloading".into(),
+                total_bytes: FILE_LEN as i64,
+                selected_bytes: FILE_LEN as i64,
+                piece_count: FILE_LEN.div_ceil(PIECE_LEN as usize) as i64,
+                piece_length_bytes: i64::from(PIECE_LEN),
+                added_at_ms: 0,
+            },
+        )
+        .expect("insert");
+        seed_cache(&dir, &hash, &data);
+        engine
+            .add_stream_only_bytes(torrent, false)
+            .await
+            .expect("add");
+        wait_finished(&engine, &hash).await;
+        drop(engine.open_file_source(&hash, 0).await.expect("source"));
+        engine.shutdown().await;
+    }
+    let entries = repo::list_stream_entries(&db).expect("entries");
+    assert_eq!(entries.len(), 1, "the stream is in the ledger");
+    assert_eq!(entries[0].allocated_bytes, FILE_LEN as i64);
+
+    // Stale folder from an earlier run that the ledger does not know.
+    let orphan = dir.join("cache").join("stream_tmp").join("0000orphan");
+    std::fs::create_dir_all(&orphan).expect("orphan");
+    std::fs::write(orphan.join("x.bin"), b"stale").expect("orphan file");
+
+    // Second run: the entry comes back, the orphan goes, and the file is still there.
+    let engine = engine_with_cache(&dir, 1 << 40).await;
+    let restored = engine
+        .attach_stream_ledger(Arc::clone(&db))
+        .expect("attach");
+    assert_eq!(restored, 1);
+    assert!(!orphan.exists(), "orphan folders are removed");
+    assert!(
+        dir.join("cache")
+            .join("stream_tmp")
+            .join(&hash)
+            .join(NAME)
+            .is_file(),
+        "restored files stay on disk"
+    );
     engine.shutdown().await;
     let _ = std::fs::remove_dir_all(&dir);
 }

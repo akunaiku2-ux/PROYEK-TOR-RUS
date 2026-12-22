@@ -20,7 +20,7 @@ use std::io::SeekFrom;
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt};
 use tokio::sync::{Mutex as AsyncMutex, broadcast};
-use torrent_stream::reader::{PieceSource, ReadError};
+use torrent_stream::reader::{PieceSource, PlaybackMode, ReadError};
 
 use crate::events::EngineEvent;
 use crate::policy::{MseMode, tracker_edit_allowed};
@@ -129,11 +129,6 @@ impl Engine {
                 max_pending_incoming_handshake_checks: 256,
                 require_utp: false,
             });
-        }
-        if let Some(stream) = &cfg.stream {
-            // Stream-only files are temporary. The cache index is in memory, so files from an
-            // earlier run have no entry and are removed here.
-            let _ = std::fs::remove_dir_all(stream.cache_dir.join("stream_tmp"));
         }
         let book = Arc::new(StreamBook::new(
             cfg.stream.is_some(),
@@ -495,13 +490,13 @@ impl Engine {
         self.wait_until_initialized(hash).await?;
         let handle = self.handle(hash)?;
         let cache_id = if self.book.is_stream_only(hash) {
-            let (budget, cfg) = match (self.book.budget(), self.stream_cfg.as_ref()) {
-                (Some(b), Some(c)) => (b, c),
-                _ => {
-                    return Err(EngineError::Engine(
-                        "stream cache is not configured".to_owned(),
-                    ));
-                }
+            let (budget, cfg, db) = match (
+                self.book.budget(),
+                self.stream_cfg.as_ref(),
+                self.book.ledger(),
+            ) {
+                (Some(b), Some(c), Some(db)) => (b, c, db),
+                _ => return Err(EngineError::Engine(STREAM_NOT_READY.to_owned())),
             };
             let relative = handle
                 .with_metadata(|m| {
@@ -512,7 +507,7 @@ impl Engine {
                 .map_err(|e| EngineError::Engine(e.to_string()))?
                 .ok_or_else(|| EngineError::Engine(format!("no file {file_index}")))?;
             Some(
-                open_cache_entry(budget, &cfg.cache_dir, hash, file_index, relative)
+                open_cache_entry(budget, &cfg.cache_dir, &db, hash, file_index, relative)
                     .map_err(EngineError::Engine)?,
             )
         } else {
@@ -531,12 +526,16 @@ impl Engine {
 
     /// Add a torrent whose files are streamed and then removed (BAB 10.4). The torrent writes to
     /// `<cache_dir>/stream_tmp/<hash>/`. Only `.torrent` bytes are accepted, because the folder
-    /// name needs the info hash before the add.
+    /// name needs the info hash before the add. The torrent must be in the ledger before its
+    /// first stream opens.
     pub async fn add_stream_only_bytes(&self, bytes: Vec<u8>, paused: bool) -> Result<String> {
         let cfg = self
             .stream_cfg
             .as_ref()
-            .ok_or_else(|| EngineError::Engine("stream cache is not configured".to_owned()))?;
+            .ok_or_else(|| EngineError::Engine(STREAM_NOT_READY.to_owned()))?;
+        if self.book.ledger().is_none() {
+            return Err(EngineError::Engine(STREAM_NOT_READY.to_owned()));
+        }
         let hash = {
             let meta = librqbit::torrent_from_bytes(&bytes)
                 .map_err(|e| EngineError::Engine(format!("{e:?}")))?;
@@ -556,44 +555,115 @@ impl Engine {
         Ok(hash)
     }
 
+    /// Load the cache index from the ledger after a restart (BAB 10.4). Entries whose file still
+    /// exists are restored with the grace period starting now. Entries without a file are
+    /// dropped, and stream folders without an entry are removed. Returns the restored count.
+    /// Call this once after attaching the ledger, before any stream.
+    pub fn attach_stream_ledger(&self, db: Arc<Db>) -> Result<usize> {
+        let cfg = self
+            .stream_cfg
+            .as_ref()
+            .ok_or_else(|| EngineError::Engine(STREAM_NOT_READY.to_owned()))?;
+        let budget = self
+            .book
+            .budget()
+            .ok_or_else(|| EngineError::Engine(STREAM_NOT_READY.to_owned()))?;
+        let ledger_err = |e: torrent_db::DbError| EngineError::Engine(e.to_string());
+        let hash_of: HashMap<String, String> = repo::list_torrents(&db)
+            .map_err(ledger_err)?
+            .into_iter()
+            .map(|t| (t.id, t.info_hash_hex))
+            .collect();
+        self.book.set_ledger(Arc::clone(&db));
+
+        let mut kept_dirs: HashSet<String> = HashSet::new();
+        let mut restored = 0;
+        for row in repo::list_stream_entries(&db).map_err(ledger_err)? {
+            let Some(hash) = hash_of.get(&row.torrent_id).cloned() else {
+                repo::delete_stream_entry(&db, &row.id).map_err(ledger_err)?;
+                continue;
+            };
+            let path = PathBuf::from(&row.local_path);
+            if !path.is_file() {
+                repo::delete_stream_entry(&db, &row.id).map_err(ledger_err)?;
+                continue;
+            }
+            let file_index =
+                usize::try_from(row.file_index).map_err(|e| EngineError::Engine(e.to_string()))?;
+            {
+                let mut b = lock_budget(budget);
+                let now = now_ms();
+                b.register(
+                    &row.id,
+                    &hash,
+                    file_index as u64,
+                    path,
+                    PlaybackMode::StreamOnly,
+                    now,
+                )
+                .map_err(|e| EngineError::Engine(e.to_string()))?;
+                b.set_bytes(&row.id, u64::try_from(row.allocated_bytes).unwrap_or(0))
+                    .map_err(|e| EngineError::Engine(e.to_string()))?;
+            }
+            kept_dirs.insert(hash);
+            restored += 1;
+        }
+        // Stream folders that no entry refers to are leftovers. Remove them.
+        if let Ok(read) = std::fs::read_dir(cfg.cache_dir.join("stream_tmp")) {
+            for dir in read.flatten() {
+                let name = dir.file_name().to_string_lossy().into_owned();
+                if !kept_dirs.contains(&name) {
+                    let _ = std::fs::remove_dir_all(dir.path());
+                }
+            }
+        }
+        Ok(restored)
+    }
+
     /// Delete stream-only files whose grace period ended, and evict the least recently used ones
-    /// above the quota (BAB 10.4). Files with an open stream are never removed. Returns the
-    /// info hashes of the torrents that were removed.
+    /// above the quota (BAB 10.4). Files with an open stream are never removed. Each removed
+    /// torrent leaves the session, the disk, and the ledger, and its cache rows go with it.
+    /// Returns the info hashes of the removed torrents.
     pub async fn sweep_stream_cache(&self) -> Result<Vec<String>> {
         let (Some(budget), Some(cfg)) = (self.book.budget(), self.stream_cfg.as_ref()) else {
             return Ok(Vec::new());
         };
+        let ledger = self.book.ledger();
         // Refresh the verified byte counts first, so the quota uses real sizes.
-        let torrents: Vec<(String, String)> = {
+        let ids: Vec<(String, String)> = {
             let b = lock_budget(budget);
             b.entries()
                 .map(|e| (e.id.clone(), e.torrent_id.clone()))
                 .collect()
         };
-        for (id, torrent) in &torrents {
+        for (id, torrent) in &ids {
             if let Ok(p) = self.progress(torrent) {
-                let _ = lock_budget(budget).set_bytes(id, p.progress_bytes);
+                let mut b = lock_budget(budget);
+                let _ = b.set_bytes(id, p.progress_bytes);
+                if let (Some(db), Some(entry)) = (&ledger, b.get(id).cloned()) {
+                    let _ = persist(db, &entry, torrent);
+                }
             }
         }
         let now = now_ms();
         let victims: Vec<String> = {
             let b = lock_budget(budget);
-            let mut ids = b.due_deletions(now, clamp_grace(cfg.grace_secs));
-            ids.extend(b.eviction_plan());
-            ids
+            let mut victims = b.due_deletions(now, clamp_grace(cfg.grace_secs));
+            victims.extend(b.eviction_plan());
+            victims
         };
-        let mut torrent_ids: Vec<String> = {
+        let mut torrents: Vec<String> = {
             let b = lock_budget(budget);
             victims
                 .iter()
                 .filter_map(|id| b.get(id).map(|e| e.torrent_id.clone()))
                 .collect()
         };
-        torrent_ids.sort();
-        torrent_ids.dedup();
+        torrents.sort();
+        torrents.dedup();
 
         let mut removed = Vec::new();
-        for torrent in torrent_ids {
+        for torrent in torrents {
             // A torrent with any open stream keeps all its files.
             if self.book.has_open_streams(&torrent) {
                 continue;
@@ -602,15 +672,25 @@ impl Engine {
                 self.remove(&torrent, true).await?;
             }
             let _ = std::fs::remove_dir_all(stream_tmp_dir(&cfg.cache_dir, &torrent));
-            {
+            let owned: Vec<String> = {
                 let mut b = lock_budget(budget);
                 let owned: Vec<String> = b
                     .entries()
                     .filter(|e| e.torrent_id == torrent)
                     .map(|e| e.id.clone())
                     .collect();
-                for id in owned {
-                    b.remove(&id);
+                for id in &owned {
+                    b.remove(id);
+                }
+                owned
+            };
+            if let Some(db) = &ledger {
+                if let Ok(Some(row)) = repo::get_torrent_by_hash(db, &torrent) {
+                    repo::delete_torrent(db, &row.id)
+                        .map_err(|e| EngineError::Engine(e.to_string()))?;
+                }
+                for id in &owned {
+                    let _ = repo::delete_stream_entry(db, id);
                 }
             }
             self.book.unmark_stream_only(&torrent);
@@ -621,13 +701,17 @@ impl Engine {
 
     /// Turn a stream-only torrent into a normal download (BAB 10.4, `keep_streamed_file`). The
     /// files move from the cache to `target_dir` without rewriting them, and the torrent is added
-    /// again there with its existing data. Refused while a stream of the torrent is open, and for
-    /// a target on another volume (the move is a rename).
+    /// again there with its existing data. The ledger row becomes `download`. Refused while a
+    /// stream of the torrent is open, and for a target on another volume (the move is a rename).
     pub async fn keep_streamed_file(&self, hash: &str, target_dir: &std::path::Path) -> Result<()> {
         let cfg = self
             .stream_cfg
             .as_ref()
-            .ok_or_else(|| EngineError::Engine("stream cache is not configured".to_owned()))?;
+            .ok_or_else(|| EngineError::Engine(STREAM_NOT_READY.to_owned()))?;
+        let ledger = self
+            .book
+            .ledger()
+            .ok_or_else(|| EngineError::Engine(STREAM_NOT_READY.to_owned()))?;
         if !self.book.is_stream_only(hash) {
             return Err(EngineError::Engine(format!(
                 "{hash} is not a stream-only torrent"
@@ -672,6 +756,21 @@ impl Engine {
                 b.remove(&id);
             }
         }
+        if let Some(row) = repo::get_torrent_by_hash(&ledger, hash)
+            .map_err(|e| EngineError::Engine(e.to_string()))?
+        {
+            repo::set_run_mode(&ledger, &row.id, "download")
+                .map_err(|e| EngineError::Engine(e.to_string()))?;
+            // Entries of a download are not cache entries.
+            for entry in repo::list_stream_entries(&ledger)
+                .map_err(|e| EngineError::Engine(e.to_string()))?
+                .into_iter()
+                .filter(|e| e.torrent_id == row.id)
+            {
+                repo::delete_stream_entry(&ledger, &entry.id)
+                    .map_err(|e| EngineError::Engine(e.to_string()))?;
+            }
+        }
         let opts = AddTorrentOptions {
             paused,
             overwrite: true,
@@ -682,6 +781,10 @@ impl Engine {
         Ok(())
     }
 }
+
+/// Shown when a stream-only call runs without a stream cache or without an attached ledger.
+const STREAM_NOT_READY: &str =
+    "stream-only needs a stream cache config and an attached ledger (attach_stream_ledger)";
 
 impl Engine {
     /// Write a piece that the caller fetched and verified (torrent-webseed fallback, ADR-0006).

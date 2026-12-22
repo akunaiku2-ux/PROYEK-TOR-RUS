@@ -15,7 +15,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use librqbit::{ManagedTorrent, PieceOrder};
-use torrent_stream::cache_budget::{CacheBudget, SharedBudget, stream_tmp_dir};
+use torrent_db::Db;
+use torrent_db::repo::{self, StreamEntryRow};
+use torrent_stream::cache_budget::{CacheBudget, Entry, SharedBudget, stream_tmp_dir};
 use torrent_stream::reader::PlaybackMode;
 
 /// Where stream-only files live and how long they are kept (BAB 10.4).
@@ -45,6 +47,9 @@ pub struct StreamBook {
     stream_only: Mutex<HashSet<String>>,
     /// `None` when the engine has no stream cache configured.
     budget: Option<SharedBudget>,
+    /// The ledger that persists the cache index (`stream_cache_entries`). Set by
+    /// `Engine::attach_stream_ledger`.
+    ledger: Mutex<Option<Arc<Db>>>,
 }
 
 impl StreamBook {
@@ -53,7 +58,16 @@ impl StreamBook {
             saved: Mutex::new(HashMap::new()),
             stream_only: Mutex::new(HashSet::new()),
             budget: cache_enabled.then(|| CacheBudget::new(quota_bytes).shared()),
+            ledger: Mutex::new(None),
         }
+    }
+
+    pub fn ledger(&self) -> Option<Arc<Db>> {
+        lock(&self.ledger).clone()
+    }
+
+    pub fn set_ledger(&self, db: Arc<Db>) {
+        *lock(&self.ledger) = Some(db);
     }
 
     pub fn budget(&self) -> Option<&SharedBudget> {
@@ -149,7 +163,17 @@ impl Drop for StreamGuard {
     fn drop(&mut self) {
         self.book.close(&self.handle, &self.hash);
         if let (Some(budget), Some(id)) = (self.book.budget(), self.cache_id.as_deref()) {
-            let _ = CacheBudget::lock(budget).close_handle(id, now_ms());
+            // Verified bytes at close, so the ledger and the quota see the real size.
+            let verified = self.handle.stats().progress_bytes;
+            let entry = {
+                let mut b = CacheBudget::lock(budget);
+                let _ = b.set_bytes(id, verified);
+                let _ = b.close_handle(id, now_ms());
+                b.get(id).cloned()
+            };
+            if let (Some(entry), Some(db)) = (entry, self.book.ledger()) {
+                let _ = persist(&db, &entry, &self.hash);
+            }
         }
     }
 }
@@ -159,14 +183,45 @@ pub fn entry_id(hash: &str, file_index: usize) -> String {
     format!("{hash}:{file_index}")
 }
 
-/// Register (if needed) and open the cache entry of a stream-only file. Returns the entry id.
+/// Write one cache entry to the ledger (BAB 10.4). The torrent must be in the ledger, because
+/// the entry refers to its row.
+pub fn persist(db: &Db, entry: &Entry, hash: &str) -> Result<(), String> {
+    let torrent = repo::get_torrent_by_hash(db, hash)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("torrent {hash} is not in the ledger"))?;
+    repo::upsert_stream_entry(
+        db,
+        &StreamEntryRow {
+            id: entry.id.clone(),
+            torrent_id: torrent.id,
+            file_index: i64::try_from(entry.file_index).map_err(|e| e.to_string())?,
+            local_path: entry.local_path.to_string_lossy().into_owned(),
+            allocated_bytes: i64::try_from(entry.bytes).map_err(|e| e.to_string())?,
+            keep_pinned: entry.keep_pinned,
+            active_handles: i64::from(entry.active_handles),
+            last_accessed_at_ms: i64::try_from(entry.last_access_ms).map_err(|e| e.to_string())?,
+            created_at_ms: i64::try_from(entry.last_access_ms).map_err(|e| e.to_string())?,
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Register (if needed) and open the cache entry of a stream-only file, and persist it.
+/// Returns the entry id. The torrent must already be in the ledger.
 pub fn open_cache_entry(
     budget: &SharedBudget,
     cache_dir: &std::path::Path,
+    db: &Db,
     hash: &str,
     file_index: usize,
     relative: PathBuf,
 ) -> Result<String, String> {
+    if repo::get_torrent_by_hash(db, hash)
+        .map_err(|e| e.to_string())?
+        .is_none()
+    {
+        return Err(format!("torrent {hash} is not in the ledger"));
+    }
     let id = entry_id(hash, file_index);
     let local_path = stream_tmp_dir(cache_dir, hash).join(relative);
     let now = now_ms();
@@ -183,6 +238,15 @@ pub fn open_cache_entry(
         .map_err(|e| e.to_string())?;
     }
     b.open_handle(&id, now).map_err(|e| e.to_string())?;
+    let entry = b
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| format!("no entry {id}"))?;
+    drop(b);
+    if let Err(e) = persist(db, &entry, hash) {
+        let _ = CacheBudget::lock(budget).close_handle(&id, now);
+        return Err(e);
+    }
     Ok(id)
 }
 
