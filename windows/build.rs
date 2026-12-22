@@ -9,7 +9,7 @@ fn main() {
         let mut res = winresource::WindowsResource::new();
         let icon = std::path::Path::new("assets/app.ico");
         if icon.exists() {
-            res.set_icon_file(icon.to_str().unwrap());
+            res.set_icon(icon.to_str().unwrap());
         }
         res.set(
             "FileDescription",
