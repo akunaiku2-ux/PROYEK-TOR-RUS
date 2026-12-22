@@ -75,6 +75,9 @@ jobs:
   deny:
     name: cargo-deny
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     defaults:
       run:
         working-directory: rust
@@ -85,19 +88,19 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
-      # Every diagnostic is also emitted as a ::error annotation, so the findings are readable
-      # from the check-run annotations even when the raw log is not downloadable.
       - name: Run cargo-deny
         run: |
           set +e
           cargo deny check advisories licenses bans sources > deny.txt 2>&1
           rc=$?
-          # Findings are echoed as annotations so they can be read without the raw log.
-          grep -E '^(error|warning)' deny.txt | head -n 40 | cut -c1-300 | sed 's/^/::error title=cargo-deny::/'
-          echo "---- tail of cargo-deny output ----"
-          tail -n 60 deny.txt | cut -c1-300 | sed 's/^/::error title=deny-tail::/'
           echo "cargo-deny exit code: $rc"
+          if [ "$rc" -ne 0 ] && [ -n "${{ github.event.pull_request.number }}" ]; then
+            { echo "cargo-deny exit code $rc (full output below)"; echo '```'; tail -c 60000 deny.txt; echo '```'; } > comment.md
+            gh pr comment "${{ github.event.pull_request.number }}" --body-file comment.md || true
+          fi
           exit $rc
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   lockfile:
     name: lockfile artifact
