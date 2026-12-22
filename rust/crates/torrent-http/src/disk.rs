@@ -30,7 +30,9 @@ pub fn available_bytes(dir: &Path) -> io::Result<Option<u64>> {
     }
     // SAFETY: `statvfs` returned 0, so every field of `stat` has been initialised.
     let stat = unsafe { stat.assume_init() };
-    Ok(Some(widen(stat.f_bavail).saturating_mul(widen(stat.f_frsize))))
+    Ok(Some(
+        widen(stat.f_bavail).saturating_mul(widen(stat.f_frsize)),
+    ))
 }
 
 /// Widen a platform integer (`fsblkcnt_t`, `c_ulong`) to `u64`. The helper keeps clippy quiet on
