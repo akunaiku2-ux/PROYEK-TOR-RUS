@@ -39,25 +39,19 @@ async fn mock_socks5(listener: TcpListener) -> (String, u16, String) {
     conn.read_exact(&mut name).await.expect("name");
     let mut port = [0u8; 2];
     conn.read_exact(&mut port).await.expect("port");
-    conn.write_all(&[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
-        .await
-        .expect("connect reply");
+    let reply = [0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0];
+    conn.write_all(&reply).await.expect("connect reply");
 
     let head = read_head(&mut conn).await;
     let body = b"abcd";
-    let reply = format!(
-        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/10\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
+    let reply = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/10\r\nContent-Length: 4\r\nConnection: close\r\n\r\n";
     conn.write_all(reply.as_bytes()).await.expect("reply head");
     conn.write_all(body).await.expect("reply body");
     conn.shutdown().await.ok();
 
-    (
-        String::from_utf8(name).expect("utf8 name"),
-        u16::from_be_bytes(port),
-        head.lines().next().unwrap_or_default().to_owned(),
-    )
+    let name = String::from_utf8(name).expect("utf8 name");
+    let request_line = head.lines().next().unwrap_or_default().to_owned();
+    (name, u16::from_be_bytes(port), request_line)
 }
 
 #[tokio::test]
@@ -66,17 +60,18 @@ async fn range_request_goes_through_socks5_with_domain_name() {
     let proxy_addr: SocketAddr = listener.local_addr().expect("addr");
     let server = tokio::spawn(mock_socks5(listener));
 
+    let proxy_url = format!("socks5://127.0.0.1:{}", proxy_addr.port());
+    let proxy = Proxy::parse(&proxy_url).expect("proxy url");
     let net = Net {
-        proxy: Some(
-            Proxy::parse(&format!("socks5://127.0.0.1:{}", proxy_addr.port())).expect("proxy url"),
-        ),
+        proxy: Some(proxy),
         ..Net::default()
     };
     let url = Url::parse("http://files.example.invalid:8080/data.bin").expect("url");
-    let bytes = fetch_range(&url, 0, 3, &net).await.expect("range via proxy");
-    assert_eq!(bytes, b"abcd");
+    let bytes = fetch_range(&url, 0, 3, &net).await;
+    assert_eq!(bytes.expect("range via proxy"), b"abcd");
 
-    let (name, port, request_line) = server.await.expect("mock task");
+    let served = server.await;
+    let (name, port, request_line) = served.expect("mock task");
     assert_eq!(name, "files.example.invalid");
     assert_eq!(port, 8080);
     assert_eq!(request_line, "GET /data.bin HTTP/1.1");

@@ -160,14 +160,15 @@ pub fn uses_absolute_form(url: &Url, net: &Net) -> bool {
 /// `Basic` credentials for `Proxy-Authorization`, when an HTTP proxy has credentials.
 pub fn proxy_authorization(net: &Net) -> Option<String> {
     match &net.proxy {
-        Some(Proxy::Http {
-            auth: Some(auth), ..
-        }) => Some(format!(
-            "Basic {}",
-            base64_encode(format!("{}:{}", auth.username, auth.password).as_bytes())
-        )),
+        Some(Proxy::Http { auth, .. }) => auth.as_ref().map(basic_token),
         _ => None,
     }
+}
+
+/// `Basic` token for a username and password (RFC 7617).
+fn basic_token(auth: &Auth) -> String {
+    let raw = format!("{}:{}", auth.username, auth.password);
+    format!("Basic {}", base64_encode(raw.as_bytes()))
 }
 
 /// Open a connection for `url`. `https` performs a TLS handshake verified against the roots.
@@ -238,13 +239,12 @@ async fn socks5_connect(
     pinned: Option<&[SocketAddr]>,
     auth: Option<&Auth>,
 ) -> Result<(), HttpError> {
-    let methods: &[u8] = if auth.is_some() {
-        &[0x00, 0x02]
-    } else {
-        &[0x00]
-    };
+    let mut methods = vec![0x00];
+    if auth.is_some() {
+        methods.push(0x02);
+    }
     let mut greeting = vec![0x05, methods.len() as u8];
-    greeting.extend_from_slice(methods);
+    greeting.extend_from_slice(&methods);
     tcp.write_all(&greeting).await?;
 
     let mut choice = [0u8; 2];
@@ -336,8 +336,8 @@ async fn http_connect(
     };
     let mut request = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n");
     if let Some(auth) = auth {
-        let token = base64_encode(format!("{}:{}", auth.username, auth.password).as_bytes());
-        request.push_str(&format!("Proxy-Authorization: Basic {token}\r\n"));
+        let token = basic_token(auth);
+        request.push_str(&format!("Proxy-Authorization: {token}\r\n"));
     }
     request.push_str("\r\n");
     tcp.write_all(request.as_bytes()).await?;
