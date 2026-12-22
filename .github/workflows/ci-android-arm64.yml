@@ -125,12 +125,20 @@ jobs:
 
       - name: Generate Kotlin UniFFI bindings (uniffi 0.32.2 local crate)
         run: |
+          set -o pipefail
           mkdir -p app-android/app/src/main/java
           cargo run --manifest-path rust/Cargo.toml -p uniffi-bindgen -- \
             generate --library app-android/app/src/main/jniLibs/arm64-v8a/libtorrent_ffi.so \
             --language kotlin \
-            --out-dir app-android/app/src/main/java
+            --out-dir app-android/app/src/main/java 2>&1 | tee /tmp/bindgen.log
           find app-android/app/src/main/java -name "*.kt" | head -n 20
+
+      - name: Annotate bindgen log
+        if: failure()
+        run: |
+          grep -Ei "error|panic|failed|not found|no uniffi" /tmp/bindgen.log 2>/dev/null | sort -u | head -10 | while IFS= read -r l; do
+            echo "::error::BIND $(echo "$l" | head -c 300)"
+          done
 
       - name: Verify no banned Material 2 imports or global cleartext HTTP
         run: |
