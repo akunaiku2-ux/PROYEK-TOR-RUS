@@ -125,20 +125,17 @@ jobs:
           } > report.md
           LC_ALL=C tr -cd '\11\12\15\40-\176' < report.md > report-clean.md
           # Machine-readable channel: error annotations (readable via checks API).
-          annotate_log() {
+          squash() {
             local f="$1" log="$2"
-            sed -n '/What went wrong/,/Try:/p' "$log" 2>/dev/null | head -30 | while IFS= read -r line; do
-              [ -n "$line" ] && echo "::error::[$f] $line"
-            done
-            grep -E "^(e: |error: |FAILURE:|> Task .* FAILED|Execution failed|Could not )" "$log" 2>/dev/null | head -15 | while IFS= read -r line; do
-              echo "::error::[$f] $line"
-            done
+            [ -f "$log" ] || return 0
+            local t
+            t=$(sed -n '/What went wrong/,/Try:/p' "$log" | tr '\n' ' ' | head -c 1400)
+            [ -n "$t" ] && echo "::error::[$f] $t"
+            return 0
           }
-          if [ "${{ steps.build.outputs.test }}" != "0" ]; then annotate_log test /tmp/test.log; fi
-          if [ "${{ steps.build.outputs.lint }}" != "0" ]; then annotate_log lint /tmp/lint.log; fi
-          if [ "${{ steps.build.outputs.assemble }}" != "0" ]; then annotate_log assemble /tmp/assemble.log; fi
-          grep -E "FAILED|AssertionError|expected:" /tmp/test.log 2>/dev/null | sort -u | head -8 | while read -r l; do echo "::error::T! $(echo "$l" | head -c 300)"; done
-          grep -E ": Error: " /tmp/lint.log 2>/dev/null | sort -u | head -8 | while read -r l; do echo "::error::L! $(echo "$l" | head -c 300)"; done
+          squash test /tmp/test.log
+          squash lint /tmp/lint.log
+          squash assemble /tmp/assemble.log
           # PR comment via JSON payload (same pattern as ci-windows-debug.yml).
           if [ -n "${{ github.event.pull_request.number }}" ]; then
             python3 -c "import json,sys; json.dump({'body': open('report-clean.md').read()}, open('payload.json','w'))"
@@ -147,3 +144,19 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ github.token }}
+
+      - name: Annotate failing tests
+        if: always()
+        run: |
+          grep -E "FAILED$|FAILED |AssertionError|expected:|Test >" /tmp/test.log 2>/dev/null \
+            | grep -vE "Task :app:testDebugUnitTest|Execution failed|There were failing|FAILURE:" \
+            | sort -u | head -10 | while IFS= read -r l; do
+            echo "::error::T! $(echo "$l" | head -c 300)"
+          done
+
+      - name: Annotate lint errors
+        if: always()
+        run: |
+          grep -E ": Error: " /tmp/lint.log 2>/dev/null | sort -u | head -10 | while IFS= read -r l; do
+            echo "::error::L! $(echo "$l" | head -c 300)"
+          done
