@@ -55,15 +55,20 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           MANAGER=$(find "$SDK/cmdline-tools" -name sdkmanager | sort | tail -n1)
           echo "sdkmanager: $MANAGER"
+          # Self-update cmdline-tools so the package index is current (old cached
+          # indexes do not list android-37 at all).
+          "$MANAGER" "cmdline-tools;latest" > /tmp/sdk-tools.log 2>&1 || echo "::error::cmdline-tools update failed"
+          MANAGER=$(find "$SDK/cmdline-tools" -name sdkmanager | sort | tail -n1)
+          echo "sdkmanager after update: $MANAGER"
           yes | "$MANAGER" --licenses > /dev/null 2>&1 || true
           set +e
           "$MANAGER" "platforms;android-37" "build-tools;37.0.0" > /tmp/sdk.log 2>&1
           RC=$?
-          set -e
           if [ $RC -ne 0 ]; then
-            echo "::error::sdk package install failed (rc=$RC); retry platforms only"
-            "$MANAGER" "platforms;android-37" > /tmp/sdk2.log 2>&1 || echo "::error::platforms;android-37 also failed"
+            echo "::error::stable channel failed; trying preview channel"
+            "$MANAGER" --channel=3 "platforms;android-37" >> /tmp/sdk.log 2>&1 || true
           fi
+          set -e
           if [ ! -d "$SDK/platforms/android-37" ]; then
             echo "::error::android-37 platform missing after install; sdk.log follows"
             echo "::error::SDKLOG $(tail -c 2500 /tmp/sdk.log | tr '\n' '~')"
