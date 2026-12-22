@@ -289,8 +289,18 @@ impl Engine {
         Ok(())
     }
 
+    /// Wait until the torrent's initial check has finished. The engine refuses file selection
+    /// while a torrent is initialising, so [`Engine::set_wanted_files`] waits here first.
+    pub async fn wait_until_initialized(&self, hash: &str) -> Result<()> {
+        self.handle(hash)?
+            .wait_until_initialized()
+            .await
+            .map_err(|e| EngineError::Engine(e.to_string()))
+    }
+
     /// Restrict downloads to these file indices (skipped files are absent).
     pub async fn set_wanted_files(&self, hash: &str, wanted: &HashSet<usize>) -> Result<()> {
+        self.wait_until_initialized(hash).await?;
         let h = self.handle(hash)?;
         self.session
             .update_only_files(&h, wanted)
