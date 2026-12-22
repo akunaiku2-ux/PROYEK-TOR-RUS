@@ -25,14 +25,22 @@ echo "$SHA256  $TMP/rqbit.tar.gz" | sha256sum -c -
 tar -tvzf "$TMP/rqbit.tar.gz" | awk '$1 ~ /^l/ { print $6 }' > "$TMP/symlinks.txt"
 mkdir -p "$TMP/x"
 tar xzf "$TMP/rqbit.tar.gz" -C "$TMP/x" --exclude-from="$TMP/symlinks.txt"
-rm -rf "$DEST"
-mkdir -p "$ROOT/third_party"
-mv "$TMP/x/rqbit-$REV" "$DEST"
+SRC="$TMP/x/rqbit-$REV"
 
+# Apply the patches while the tree is outside the repository. Inside a work tree, `git apply`
+# silently skips paths outside the current directory, so a patch could be dropped without error.
 for patch in "$ROOT"/rust/patches/*.patch; do
   echo "applying $(basename "$patch")"
-  (cd "$DEST" && git apply "$patch")
+  (cd "$SRC" && git apply "$patch")
 done
+
+# Sentinel: the M2 patch adds store_verified_piece (rust/patches/0001). Fail loudly if it is missing.
+grep -q 'pub async fn store_verified_piece' "$SRC/crates/librqbit/src/torrent_state/live/web_seed.rs" \
+  || { echo "patch 0001 did not apply" >&2; exit 1; }
+
+rm -rf "$DEST"
+mkdir -p "$ROOT/third_party"
+mv "$SRC" "$DEST"
 
 touch "$DEST/.prepared"
 echo "rqbit prepared at $DEST"
