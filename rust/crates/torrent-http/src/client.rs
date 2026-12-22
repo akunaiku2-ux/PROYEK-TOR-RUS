@@ -35,12 +35,27 @@ pub fn parse_http_url(raw: &str) -> Result<Url, HttpError> {
     }
 }
 
+/// Room for status line and headers on top of a body limit.
+const HEAD_ROOM: usize = 64 * 1024;
+
 /// Send one request and read the whole response.
 pub async fn request(
     url: &Url,
     method: &str,
     extra: &[(&str, String)],
     net: &Net,
+) -> Result<Response, HttpError> {
+    request_capped(url, method, extra, net, usize::MAX).await
+}
+
+/// Like [`request`], but refuses a response whose body is larger than `max_body` (plus header
+/// room). The limit is enforced while reading, so an oversized answer is never held in memory.
+pub async fn request_capped(
+    url: &Url,
+    method: &str,
+    extra: &[(&str, String)],
+    net: &Net,
+    max_body: usize,
 ) -> Result<Response, HttpError> {
     let host = url.host_str().ok_or(HttpError::MalformedResponse)?;
     let mut socket = connect(url, net).await?;
@@ -73,19 +88,27 @@ pub async fn request(
     socket.write_all(req.as_bytes()).await?;
     socket.flush().await?;
 
-    let raw = read_all(&mut socket).await?;
+    let raw = read_all(&mut socket, max_body.saturating_add(HEAD_ROOM)).await?;
     parse_response(&raw)
 }
 
 /// Read until EOF. Some TLS servers close without `close_notify`; that counts as EOF once bytes
 /// were received. Truncated bodies are caught later by the length checks.
-async fn read_all<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Vec<u8>, HttpError> {
+async fn read_all<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    limit: usize,
+) -> Result<Vec<u8>, HttpError> {
     let mut raw = Vec::new();
     let mut chunk = [0u8; 16 * 1024];
     loop {
         match reader.read(&mut chunk).await {
             Ok(0) => break,
-            Ok(n) => raw.extend_from_slice(&chunk[..n]),
+            Ok(n) => {
+                raw.extend_from_slice(&chunk[..n]);
+                if raw.len() > limit {
+                    return Err(HttpError::TooLarge(limit));
+                }
+            }
             Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && !raw.is_empty() => break,
             Err(e) => return Err(e.into()),
         }

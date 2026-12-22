@@ -32,6 +32,8 @@ pub enum WebSeedError {
     Transfer(#[from] torrent_http::HttpError),
     #[error("piece {0} did not match its SHA-1 hash")]
     HashMismatch(u64),
+    #[error("torrent layout is invalid: {0}")]
+    BadLayout(String),
 }
 
 impl WebSeedError {

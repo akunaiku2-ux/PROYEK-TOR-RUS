@@ -76,8 +76,8 @@ native web seeds. Proxy support (SOCKS5 and HTTP) for web seeds was also chosen 
   `Proxy::parse`, and `Auth`. The `Net` type is the reference behaviour for the fork patch.
 - Tests: `torrent-http/tests/proxy.rs` (SOCKS5 with a domain name against a mock proxy) and
   unit tests for the base64 credentials and URL parsing.
-- `torrent-webseed::PieceJob::proxy` passes the proxy to the piece fetch. Wiring the user's proxy
-  setting from the engine into `PieceJob` is still open (M2 follow-up).
+- `torrent-webseed::PieceJob::proxy` passes the proxy to the piece fetch. The engine's proxy
+  (`EngineConfig::proxy`) reaches every `PieceJob` through `webseed_fallback::run` (done in M2).
 
 ### Consequences
 - The rebinding gap is open until the fork patch is merged and the pinned SHA is updated.
@@ -115,4 +115,40 @@ native web seeds. Proxy support (SOCKS5 and HTTP) for web seeds was also chosen 
   workspace, whose CI does not yet run `scripts/prepare-rqbit.sh`. Until AGENT-UI adds that step
   (handoff:ui-to-core), the Windows build has no web seed fallback. This is a known gap, not a
   silent one.
+
+## M2 completion (final)
+
+Supersedes the "pending" statements above where they differ.
+
+- **Wiring.** Every add path arms the web seed fallback: `add_magnet` (`ws=`), the `.torrent`
+  paths (`url-list`), and resumes. The fallback task reads the layout after the metadata is
+  known, so magnets without metadata are covered. Torrents with padding files are refused inside
+  that task.
+- **Exact sources (`xs=`, BAB 8.2).** `Engine::add_magnet` fetches each `xs=` `.torrent` through
+  the guard, capped at 10 MiB and 60 s. The info hash must match the magnet's `xt`, otherwise the
+  source is skipped. Only then is the magnet added as bytes.
+- **Redirects (BAB 8.3).** Followed by hand, at most 5 hops, and each hop goes through
+  `check_redirect` with its addresses pinned. Redirects are no longer refused outright.
+- **Range responses.** A `200` to a ranged request is `RangeIgnored`, and any other status or a
+  short body is a failure. The piece is verified with SHA-1 before it is stored.
+- **Layout.** `torrent_webseed::Layout::new` checks the piece count, contiguous files, and the
+  single-file rule before any request. The engine builds it from the resolved metadata.
+- **Health (BAB 8.4).** Per web seed: three soft failures or one hard failure (`404`, `410`,
+  `403`) start a 60 s / 300 s / 1800 s cooldown. Each attempt is written to `torrent_webseeds`
+  when a ledger is attached before the torrent is added. The stored URL has no credentials or
+  query. Without a ledger, health stays in memory.
+- **Proxy.** SOCKS5 and HTTP proxy apply to every web seed fetch and to `xs=` fetches.
+  Limit: with an HTTP proxy, the proxy resolves names and pinning does not apply (ADR-0006).
+- **Tests.** `torrent-webseed/tests/server_mock.rs` (feature `loopback-test`, enabled only for the
+  tests through a self dev-dependency): single-file and two-file pieces, hash mismatch, `404` hard
+  failure, `500` soft failure, manual redirect, five-hop limit, `200` to a range request, proxy
+  absolute-form request, the public entry point refusing loopback, and the 10 MiB cap.
+  Unit tests cover `Layout`, `web_sources` (`ws=`/`xs=`/`url-list`), and cooldowns.
+  `torrent-db/tests/webseed_status.rs` covers the status rows.
+- **Not covered by a test.** The engine-level path (add, then fallback fetch) needs a real
+  torrent with `url-list` and a loopback web seed. The SSRF guard blocks that in production
+  builds, so it is checked only by the parts above and the CI build.
+- **Windows.** `ci-windows.yml` now runs `scripts/prepare-rqbit.sh` (AGENT-UI, main commit
+  `2d8a941`), so the Windows build also has the fallback. This closes the gap that the
+  "Final state" section recorded.
 

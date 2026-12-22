@@ -17,6 +17,7 @@ pub mod sanitize;
 pub mod stream_book;
 pub mod supervisor;
 #[cfg(rqbit_patched)]
+pub mod web_sources;
 pub mod webseed_fallback;
 
 /// The exact `anefzaoui/rqbit` commit this crate is built against. Must match ADR-0002 and

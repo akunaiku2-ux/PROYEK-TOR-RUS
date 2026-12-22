@@ -16,6 +16,8 @@ pub enum HttpError {
     MalformedResponse,
     #[error("chunked transfer encoding is not supported")]
     ChunkedUnsupported,
+    #[error("response is larger than the {0}-byte limit")]
+    TooLarge(usize),
     #[error("body length did not match the requested range")]
     ShortBody,
     #[error("download incomplete")]

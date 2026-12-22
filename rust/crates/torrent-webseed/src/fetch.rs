@@ -9,12 +9,13 @@
 use std::net::SocketAddr;
 
 use sha1::{Digest, Sha1};
-use torrent_http::{Net, fetch_range};
+use torrent_http::client::Response;
+use torrent_http::{HttpError, Net, Proxy};
 use url::Url;
 
 use crate::error::WebSeedError;
 use crate::sources::{file_url, piece_spans};
-use crate::ssrf_guard::validate_and_pin_url;
+use crate::ssrf_guard::{check_redirect, validate_and_pin_url};
 
 /// One file of the torrent: its place in the byte stream and its path components.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,12 +44,13 @@ pub async fn fetch_piece(job: &PieceJob<'_>) -> Result<Vec<u8>, WebSeedError> {
     run(job, None).await
 }
 
-/// Shared body. `pinned_override` skips the guard and is only used by the tests, which need a
-/// loopback mock server.
+/// Shared body. `pinned_override` skips DNS and the public-address check for the first hop, so
+/// the mock-server tests can reach loopback. Redirect hops are checked again with the same rule.
 pub(crate) async fn run(
     job: &PieceJob<'_>,
     pinned_override: Option<Vec<SocketAddr>>,
 ) -> Result<Vec<u8>, WebSeedError> {
+    let allow_private = pinned_override.is_some();
     let lens: Vec<(u64, u64)> = job.files.iter().map(|f| (f.offset, f.len)).collect();
     let spans = piece_spans(job.piece_index, job.piece_len, job.total, &lens);
     let mut out = Vec::with_capacity(usize::try_from(job.piece_len).unwrap_or(0));
@@ -64,14 +66,9 @@ pub(crate) async fn run(
             Some(addrs) => (raw, addrs.clone()),
             None => validate_and_pin_url(raw.as_str(), false).await?,
         };
-        let net = Net {
-            pinned: Some(addrs),
-            proxy: job.proxy.clone(),
-            ..Net::default()
-        };
         let start = span.file_offset;
         let end = start + span.len - 1;
-        let bytes = fetch_range(&url, start, end, &net).await?;
+        let bytes = get_range(url, addrs, start, end, job.proxy.as_ref(), allow_private).await?;
         out.extend_from_slice(&bytes);
     }
 
@@ -80,6 +77,73 @@ pub(crate) async fn run(
         return Err(WebSeedError::HashMismatch(job.piece_index));
     }
     Ok(out)
+}
+
+/// Fetch bytes `start..=end` of one file. Anything but `206` with exactly that many bytes fails.
+async fn get_range(
+    url: Url,
+    addrs: Vec<SocketAddr>,
+    start: u64,
+    end: u64,
+    proxy: Option<&Proxy>,
+    allow_private: bool,
+) -> Result<Vec<u8>, WebSeedError> {
+    let extra = [("Range", format!("bytes={start}-{end}"))];
+    let resp = request_following(url, addrs, proxy, allow_private, &extra, usize::MAX).await?;
+    match resp.status {
+        206 => {}
+        200 => return Err(WebSeedError::Transfer(HttpError::RangeIgnored)),
+        other => return Err(WebSeedError::Transfer(HttpError::Status(other))),
+    }
+    let expected = end - start + 1;
+    if resp.body.len() as u64 != expected {
+        return Err(WebSeedError::Transfer(HttpError::ShortBody));
+    }
+    Ok(resp.body)
+}
+
+/// GET `first` and follow redirects by hand (BAB 8.3). Each hop is checked by the SSRF guard and
+/// its addresses are pinned, and at most [`crate::ssrf_guard::MAX_REDIRECTS`] hops are followed.
+/// Returns the last response whatever its status. `max_body` caps each response body.
+pub(crate) async fn request_following(
+    first: Url,
+    first_addrs: Vec<SocketAddr>,
+    proxy: Option<&Proxy>,
+    allow_private: bool,
+    extra: &[(&str, String)],
+    max_body: usize,
+) -> Result<Response, WebSeedError> {
+    let mut url = first;
+    let mut addrs = first_addrs;
+    let mut hops = 0usize;
+    loop {
+        let net = Net {
+            pinned: Some(addrs.clone()),
+            proxy: proxy.cloned(),
+            ..Net::default()
+        };
+        let resp = torrent_http::client::request_capped(&url, "GET", extra, &net, max_body).await?;
+        if !matches!(resp.status, 301 | 302 | 303 | 307 | 308) {
+            return Ok(resp);
+        }
+        let Some(location) = resp.header("Location") else {
+            return Ok(resp);
+        };
+        let (next, next_addrs) = check_redirect(&url, location, hops, allow_private).await?;
+        hops += 1;
+        url = next;
+        addrs = next_addrs;
+    }
+}
+
+/// Fetch one piece through loopback mock servers. Only for the mock-server tests (feature
+/// `loopback-test`). `addrs` are pinned for the first hop, and redirect hops may reach loopback.
+#[cfg(feature = "loopback-test")]
+pub async fn fetch_piece_loopback(
+    job: &PieceJob<'_>,
+    addrs: Vec<SocketAddr>,
+) -> Result<Vec<u8>, WebSeedError> {
+    run(job, Some(addrs)).await
 }
 
 #[cfg(test)]

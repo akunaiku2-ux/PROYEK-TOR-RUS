@@ -49,3 +49,11 @@ our `fetch_piece`.
   checked in the fork before M2 closes.
 - Tests: `torrent-webseed` unit tests for the static checks, and the existing SSRF and mock HTTP
   tests. Nothing in this ADR needs network access in CI.
+
+## M2 completion note
+
+- The fallback runs for `ws=`, `xs=` and `url-list` sources, armed by every add path (ADR-0002,
+  "M2 completion"). It does not replace the fork's native path. Both use the same guard.
+- Limit kept as stated above: with an HTTP proxy, pinning does not apply, because the proxy
+  resolves the name. SOCKS5 with pinned addresses sends the checked IP to the proxy.
+

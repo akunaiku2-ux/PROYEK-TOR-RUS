@@ -19,6 +19,11 @@ impl Health {
         now_ms >= self.until_ms
     }
 
+    /// Failures in a row since the last success or cooldown.
+    pub fn consecutive_failures(&self) -> u32 {
+        self.consecutive_failures
+    }
+
     /// Time (Unix ms) when the current cooldown ends. `0` if none is active.
     pub fn until_ms(&self) -> u64 {
         self.until_ms

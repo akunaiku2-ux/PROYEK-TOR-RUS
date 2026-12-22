@@ -9,8 +9,16 @@
 pub mod cooldown;
 pub mod error;
 pub mod fetch;
+pub mod layout;
+pub mod metainfo;
 pub mod sources;
 pub mod ssrf_guard;
 
 pub use error::WebSeedError;
+#[cfg(feature = "loopback-test")]
+pub use fetch::fetch_piece_loopback;
 pub use fetch::{PieceJob, TorrentFile, fetch_piece};
+pub use layout::Layout;
+#[cfg(feature = "loopback-test")]
+pub use metainfo::fetch_torrent_file_loopback;
+pub use metainfo::{MAX_TORRENT_BYTES, fetch_torrent_file};

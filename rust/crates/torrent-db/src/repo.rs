@@ -447,3 +447,67 @@ pub fn set_run_mode(db: &Db, id: &str, mode: &str) -> Result<()> {
         params![id, mode],
     )
 }
+
+/// Health of one web seed of one torrent (`torrent_webseeds`, BAB 8.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebSeedStatusRow {
+    pub torrent_id: String,
+    pub url: String,
+    pub fail_count: i64,
+    pub cooldown_until_ms: Option<i64>,
+    pub last_error: Option<String>,
+    pub bytes_fetched: i64,
+}
+
+/// Record the outcome of the latest attempt on one web seed. `fail_count` and the cooldown are
+/// the in-memory values after the attempt. `bytes_fetched` is added to the running total.
+pub fn record_webseed_attempt(db: &Db, row: &WebSeedStatusRow) -> Result<()> {
+    db.with_conn(|conn| {
+        conn.execute(
+            "INSERT INTO torrent_webseeds (
+                 torrent_id, url, is_enabled, fail_count, cooldown_until_ms, bytes_fetched, last_error)
+             VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6)
+             ON CONFLICT(torrent_id, url) DO UPDATE SET
+                 fail_count = excluded.fail_count,
+                 cooldown_until_ms = excluded.cooldown_until_ms,
+                 last_error = excluded.last_error,
+                 bytes_fetched = torrent_webseeds.bytes_fetched + excluded.bytes_fetched",
+            params![
+                row.torrent_id,
+                row.url,
+                row.fail_count,
+                row.cooldown_until_ms,
+                row.bytes_fetched,
+                row.last_error,
+            ],
+        )?;
+        Ok(())
+    })
+}
+
+/// The stored health of one web seed, if any attempt was recorded.
+pub fn get_webseed_status(
+    db: &Db,
+    torrent_id: &str,
+    url: &str,
+) -> Result<Option<WebSeedStatusRow>> {
+    db.with_conn(|conn| {
+        Ok(conn
+            .query_row(
+                "SELECT torrent_id, url, fail_count, cooldown_until_ms, last_error, bytes_fetched
+                 FROM torrent_webseeds WHERE torrent_id = ?1 AND url = ?2",
+                params![torrent_id, url],
+                |r| {
+                    Ok(WebSeedStatusRow {
+                        torrent_id: r.get(0)?,
+                        url: r.get(1)?,
+                        fail_count: r.get(2)?,
+                        cooldown_until_ms: r.get(3)?,
+                        last_error: r.get(4)?,
+                        bytes_fetched: r.get(5)?,
+                    })
+                },
+            )
+            .optional()?)
+    })
+}

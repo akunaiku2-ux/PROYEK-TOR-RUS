@@ -28,6 +28,7 @@ use crate::registry::{Registry, RegistryError};
 use crate::stream_book::{
     StreamBook, StreamCacheConfig, StreamGuard, lock_budget, now_ms, open_cache_entry, persist,
 };
+use crate::web_sources;
 use torrent_db::Db;
 use torrent_db::repo;
 use torrent_stream::cache_budget::stream_tmp_dir;
@@ -51,6 +52,9 @@ pub enum EngineError {
 }
 
 pub type Result<T> = std::result::Result<T, EngineError>;
+
+/// Longest wait for one `xs=` source before the magnet is added without it.
+const EXACT_SOURCE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Settings applied when the engine starts.
 #[derive(Debug, Clone)]
@@ -168,11 +172,39 @@ impl Engine {
     /// Add a magnet link. Returns the lowercase info-hash hex. Adding an existing torrent is not
     /// an error: the existing handle is returned (concurrent-add safe, see [`Registry`]).
     pub async fn add_magnet(&self, uri: &str, paused: bool) -> Result<String> {
+        let web = web_sources::magnet_web_seeds(uri);
         let opts = AddTorrentOptions {
             paused,
             ..Default::default()
         };
-        self.add(AddSource::Magnet(uri.to_owned()), opts).await
+        // An `xs=` source gives the `.torrent` directly, when its info hash is the magnet's (BAB 8.2).
+        if let Some(bytes) = self.exact_source(uri).await {
+            return self.add(AddSource::Bytes(bytes), opts, web).await;
+        }
+        self.add(AddSource::Magnet(uri.to_owned()), opts, web).await
+    }
+
+    /// The first `xs=` source whose `.torrent` matches the magnet's info hash. A source that
+    /// fails, times out, or names another torrent is skipped.
+    async fn exact_source(&self, uri: &str) -> Option<Vec<u8>> {
+        let expected = librqbit::Magnet::parse(uri).ok()?.as_id20()?.as_string();
+        for raw in web_sources::magnet_exact_sources(uri) {
+            let fetched = tokio::time::timeout(
+                EXACT_SOURCE_TIMEOUT,
+                torrent_webseed::fetch_torrent_file(&raw, self.proxy.clone()),
+            )
+            .await;
+            let Ok(Ok(bytes)) = fetched else {
+                continue;
+            };
+            let matches = librqbit::torrent_from_bytes(&bytes)
+                .map(|meta| meta.info_hash.as_string() == expected)
+                .unwrap_or(false);
+            if matches {
+                return Some(bytes);
+            }
+        }
+        None
     }
 
     /// Add a `.torrent` file from its bytes.
@@ -193,7 +225,7 @@ impl Engine {
             initial_peers: Some(peers),
             ..Default::default()
         };
-        self.add(AddSource::Bytes(bytes), opts).await
+        self.add(AddSource::Bytes(bytes), opts, Vec::new()).await
     }
 
     /// Add a torrent whose data already exists on disk: a seed, or a resume of a ledger entry.
@@ -211,10 +243,15 @@ impl Engine {
             overwrite: true,
             ..Default::default()
         };
-        self.add(AddSource::Bytes(bytes), opts).await
+        self.add(AddSource::Bytes(bytes), opts, Vec::new()).await
     }
 
-    async fn add(&self, source: AddSource, opts: AddTorrentOptions) -> Result<String> {
+    async fn add(
+        &self,
+        source: AddSource,
+        opts: AddTorrentOptions,
+        extra_web: Vec<String>,
+    ) -> Result<String> {
         let add = match &source {
             AddSource::Magnet(uri) => AddTorrent::from_url(uri.clone()),
             AddSource::Bytes(bytes) => AddTorrent::from_bytes(bytes.clone()),
@@ -234,6 +271,13 @@ impl Engine {
             }
         };
         let hash = handle.info_hash().as_string();
+        // Web seeds named by the source (a magnet's `ws=`, a torrent's `url-list`) plus the
+        // caller's extra ones (BAB 8.2).
+        let mut seeds = extra_web;
+        seeds.extend(match &source {
+            AddSource::Magnet(uri) => web_sources::magnet_web_seeds(uri),
+            AddSource::Bytes(bytes) => web_sources::torrent_web_seeds(bytes),
+        });
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         match self.registry.register(&hash, id) {
             Ok(()) | Err(RegistryError::Duplicate(_)) => {}
@@ -247,6 +291,7 @@ impl Engine {
             .lock()
             .map_err(|_| poisoned())?
             .insert(hash.clone(), source);
+        self.arm_webseed_fallback(&hash, seeds);
         Ok(hash)
     }
 
@@ -408,7 +453,7 @@ impl Engine {
             trackers: Some(trackers),
             ..Default::default()
         };
-        let new_hash = self.add(source, opts).await?;
+        let new_hash = self.add(source, opts, Vec::new()).await?;
         if !was_paused {
             self.unpause(&new_hash).await?;
         }
@@ -552,7 +597,7 @@ impl Engine {
             output_folder: Some(folder.to_string_lossy().into_owned()),
             ..Default::default()
         };
-        let hash = self.add(AddSource::Bytes(bytes), opts).await?;
+        let hash = self.add(AddSource::Bytes(bytes), opts, Vec::new()).await?;
         self.book.mark_stream_only(&hash);
         Ok(hash)
     }
@@ -779,7 +824,7 @@ impl Engine {
             output_folder: Some(target_dir.to_string_lossy().into_owned()),
             ..Default::default()
         };
-        self.add(AddSource::Bytes(bytes), opts).await?;
+        self.add(AddSource::Bytes(bytes), opts, Vec::new()).await?;
         Ok(())
     }
 }
@@ -802,10 +847,30 @@ impl Engine {
             .map_err(|e| EngineError::Engine(e.to_string()))
     }
 
+    /// Start the web seed fallback for a torrent that was just added. The fallback is optional:
+    /// without it the torrent still runs on peers, so its failure is not an add failure.
+    fn arm_webseed_fallback(&self, hash: &str, seeds: Vec<String>) {
+        let seeds = web_sources::http_only_unique(seeds);
+        if seeds.is_empty() {
+            return;
+        }
+        let _ = self.start_webseed_fallback(hash, seeds);
+    }
+
+    /// Where web seed health is recorded: the torrent's ledger row, when a ledger is attached and
+    /// the torrent is in it.
+    #[cfg(rqbit_patched)]
+    fn status_sink(&self, hash: &str) -> crate::webseed_fallback::StatusSink {
+        let db = self.book.ledger()?;
+        let row = repo::get_torrent_by_hash(&db, hash).ok()??;
+        Some((db, row.id))
+    }
+
     /// Start the fallback web seed fetcher for a torrent (ADR-0006 rule 2). `bases` are the web
     /// seed URLs (`http`/`https` only). Hostnames are allowed here, because `fetch_piece` checks
     /// and pins their addresses. Only one fetcher runs per torrent. Torrents with padding files
-    /// are refused for now.
+    /// are refused for now. The metadata may still be unknown here (a magnet), so the layout is
+    /// read inside the fetcher task, which also does that refusal.
     #[cfg(rqbit_patched)]
     pub fn start_webseed_fallback(&self, hash: &str, bases: Vec<String>) -> Result<()> {
         let handle = self.handle(hash)?;
@@ -822,14 +887,6 @@ impl Engine {
         if urls.is_empty() {
             return Err(EngineError::Engine("no web seed URLs given".to_owned()));
         }
-        let has_padding = handle
-            .with_metadata(|m| m.file_infos.iter().any(|f| f.attrs.padding))
-            .map_err(|e| EngineError::Engine(e.to_string()))?;
-        if has_padding {
-            return Err(EngineError::Engine(
-                "web seed fallback does not support torrents with padding files yet".to_owned(),
-            ));
-        }
         {
             let mut running = self.fallbacks.lock().map_err(|_| poisoned())?;
             if !running.insert(hash.to_owned()) {
@@ -840,8 +897,9 @@ impl Engine {
         let fallbacks = Arc::clone(&self.fallbacks);
         let session = Arc::clone(&self.session);
         let key = hash.to_owned();
+        let sink = self.status_sink(hash);
         tokio::spawn(async move {
-            crate::webseed_fallback::run(session, handle, urls, proxy).await;
+            crate::webseed_fallback::run(session, handle, urls, proxy, sink).await;
             if let Ok(mut running) = fallbacks.lock() {
                 running.remove(&key);
             }
