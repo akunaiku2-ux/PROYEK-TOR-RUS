@@ -13,7 +13,8 @@ use regex::{Captures, Regex};
 pub const DEFAULT_LOG_CAPACITY: usize = 2000;
 
 const URL_CREDENTIALS_RE: &str = r"://[^/\s:@]+:[^/\s@]+@";
-const SENSITIVE_HEADERS_RE: &str = r"(?i)\b((?:proxy-)?authorization|(?:set-)?cookie)\s*:\s*[^\r\n]+";
+const SENSITIVE_HEADERS_RE: &str =
+    r"(?i)\b((?:proxy-)?authorization|(?:set-)?cookie)\s*:\s*[^\r\n]+";
 const LOOPBACK_TOKEN_RE: &str = r"127\.0\.0\.1:\d+/[0-9a-f]{32}/";
 const QUERY_SECRET_RE: &str = r"([?&](?:passkey|token|auth|secret|key|sig|pid)=)[^&\s]+";
 const IPV4_RE: &str = r"\b(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}\b";
