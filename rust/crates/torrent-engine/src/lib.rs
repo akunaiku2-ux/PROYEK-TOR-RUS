@@ -1,7 +1,17 @@
 //! Adapter over the pinned rqbit fork (ADR-0002).
 //!
-//! No `librqbit` type may leave this crate. M0 only proves that the pinned revision builds and
-//! reports its version. The session, adapter and ledger guard arrive in M1.
+//! Layout:
+//! * Pure logic (CI-tested without a network): [`sanitize`], [`piece_map`], [`ledger_guard`],
+//!   [`policy`], [`registry`].
+//! * The rqbit adapter ([`adapter`]): the only module that touches `librqbit`. Its types never
+//!   appear in this crate's public signatures.
+
+pub mod adapter;
+pub mod ledger_guard;
+pub mod piece_map;
+pub mod policy;
+pub mod registry;
+pub mod sanitize;
 
 /// The exact `anefzaoui/rqbit` commit this crate is built against. Must match ADR-0002 and
 /// `Cargo.toml`.

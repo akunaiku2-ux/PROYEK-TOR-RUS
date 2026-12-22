@@ -79,3 +79,23 @@ jobs:
           name: libtorrent_ffi-arm64-v8a
           path: rust/target/aarch64-linux-android/release/libtorrent_ffi.so
           if-no-files-found: error
+
+  windows-core-check:
+    name: torrent-core (x86_64-pc-windows-msvc)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      # Toolchain pinned to 1.100.1 (ADR-0004) instead of @master, so this check is reproducible.
+      - name: Install Rust toolchain (MSVC)
+        uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: windows-core-check
+      - name: Type-check torrent-core on Windows x64 MSVC
+        run: cargo check --manifest-path rust/Cargo.toml --target x86_64-pc-windows-msvc -p torrent-core --locked

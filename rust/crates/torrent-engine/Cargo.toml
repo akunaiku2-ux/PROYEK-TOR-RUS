@@ -9,8 +9,9 @@ description = "Adapter over the pinned rqbit fork (ADR-0002). No librqbit type l
 
 [dependencies]
 # ADR-0002: exact revision of anefzaoui/rqbit (branch mdm/mse-spec-prime, workspace version 9.1.0).
-# rust-tls only: no OpenSSL (CORE-HC-05).
+# rust-tls only: no OpenSSL (CORE-HC-05). utp and http-api stay off (BAB 7.1).
 librqbit = { version = "9.1.0", git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f", default-features = false, features = ["rust-tls"] }
+thiserror = "2"
 
 [lints.rust]
 unsafe_code = "forbid"
