@@ -68,6 +68,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+      - name: Diagnose the patched librqbit (notice annotations)
+        run: |
+          grep -c 'fn store_verified_piece' ../third_party/rqbit-088b5c98/crates/librqbit/src/torrent_state/live/web_seed.rs | sed 's/^/::notice::store_verified_piece count in third_party: /'
+          cargo metadata --format-version 1 | python3 -c "import json,sys; d=json.load(sys.stdin); [print('::notice::pkg '+p['name']+' '+p['version']+' src='+str(p['source'])+' at '+p['manifest_path']) for p in d['packages'] if p['name'].startswith('librqbit')]"
+          grep -n -A3 'name = "librqbit"$' Cargo.lock | sed 's/^/::notice::lock: /'
       - name: Clippy (deny warnings)
         run: |
           set -o pipefail
