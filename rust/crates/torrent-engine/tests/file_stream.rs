@@ -87,13 +87,17 @@ async fn stream_reader_returns_the_exact_bytes_of_a_torrent_file() {
         }
         out.extend_from_slice(&chunk);
     }
-    assert_eq!(out, data, "streamed bytes must match the file byte for byte");
+    assert_eq!(
+        out, data,
+        "streamed bytes must match the file byte for byte"
+    );
 
     // Seek into the middle of the file and read a few bytes.
+    // Reads are clamped to 64 KiB..256 KiB (BAB 10.3), so a 1000-byte request still gets 64 KiB.
     reader.seek(700_000);
     let chunk = reader.read_chunk(1000).await.expect("seek read");
+    assert_eq!(chunk.len(), READ_MIN_BYTES.min(FILE_LEN - 700_000));
     assert_eq!(chunk, data[700_000..700_000 + chunk.len()]);
-    assert_eq!(chunk.len(), 1000.min(FILE_LEN - 700_000));
 
     engine.shutdown().await;
     let _ = std::fs::remove_dir_all(&dir);
