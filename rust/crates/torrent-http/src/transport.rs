@@ -105,6 +105,12 @@ pub async fn connect(url: &Url, net: &Net) -> Result<Stream, HttpError> {
     Ok(Stream::Tls(Box::new(stream)))
 }
 
+/// The ring crypto provider (no OpenSSL, CORE-HC-05).
+#[allow(deprecated)] // rustls marks the constructor deprecated; it is the provider we ship.
+fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
 fn client_config(extra: &[CertificateDer<'static>]) -> Result<ClientConfig, HttpError> {
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -113,10 +119,9 @@ fn client_config(extra: &[CertificateDer<'static>]) -> Result<ClientConfig, Http
             .add(cert.clone())
             .map_err(|e| HttpError::Tls(e.to_string()))?;
     }
-    let builder = ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .map_err(|e| HttpError::Tls(e.to_string()))?;
+    let builder =
+        ClientConfig::builder_with_provider(Arc::new(ring_provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(|e| HttpError::Tls(e.to_string()))?;
     Ok(builder.with_root_certificates(roots).with_no_client_auth())
 }

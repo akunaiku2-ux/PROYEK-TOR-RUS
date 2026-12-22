@@ -195,7 +195,12 @@ async fn subtitle_endpoint_serves_srt_as_webvtt_and_limits_streams() {
     let server = StreamServer::start().await.expect("server");
     let url = server.grant_internal(&video, "s1").expect("grant");
     let (_, target) = token_and_target(&url);
-    let token = target.trim_start_matches('/').split('/').next().unwrap().to_owned();
+    let token = target
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .unwrap()
+        .to_owned();
 
     // The list order is the endpoint index: the prefix-matching .srt comes first.
     let list = server.subtitles_for(&video);
@@ -205,7 +210,10 @@ async fn subtitle_endpoint_serves_srt_as_webvtt_and_limits_streams() {
     let req = format!("GET /{token}/sub/0/Movie.2026.id.srt HTTP/1.1\r\nHost: x\r\n\r\n");
     let (head, body) = raw(server.local_addr(), &req).await;
     assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
-    assert_eq!(header(&head, "Content-Type").as_deref(), Some("text/vtt; charset=utf-8"));
+    assert_eq!(
+        header(&head, "Content-Type").as_deref(),
+        Some("text/vtt; charset=utf-8")
+    );
     let text = String::from_utf8(body).expect("utf8");
     assert!(text.starts_with("WEBVTT\n\n"));
     assert!(text.contains("00:00:01.000 --> 00:00:02.500"));

@@ -137,6 +137,11 @@ mod tests {
         port
     }
 
+    /// Pin the test requests to the loopback mock server.
+    fn pin(port: u16) -> Option<Vec<SocketAddr>> {
+        Some(vec![SocketAddr::from(([127, 0, 0, 1], port))])
+    }
+
     fn sha1_of(bytes: &[u8]) -> [u8; 20] {
         Sha1::digest(bytes).into()
     }
@@ -145,8 +150,16 @@ mod tests {
         let a: Vec<u8> = (0..10u8).collect();
         let b: Vec<u8> = (100..110u8).collect();
         let files = vec![
-            TorrentFile { offset: 0, len: 10, components: vec!["a.bin".into()] },
-            TorrentFile { offset: 10, len: 10, components: vec!["dir".into(), "b.bin".into()] },
+            TorrentFile {
+                offset: 0,
+                len: 10,
+                components: vec!["a.bin".into()],
+            },
+            TorrentFile {
+                offset: 10,
+                len: 10,
+                components: vec!["dir".into(), "b.bin".into()],
+            },
         ];
         (a, b, files)
     }
@@ -168,9 +181,7 @@ mod tests {
             piece_len: 8,
             expected_sha1: sha1_of(&expected),
         };
-        let got = run(&job, Some(vec![format!("127.0.0.1:{port}").parse().unwrap()]))
-            .await
-            .expect("piece");
+        let got = run(&job, pin(port)).await.expect("piece");
         assert_eq!(got, expected);
     }
 
@@ -188,9 +199,7 @@ mod tests {
             piece_len: 8,
             expected_sha1: [0u8; 20],
         };
-        let err = run(&job, Some(vec![format!("127.0.0.1:{port}").parse().unwrap()]))
-            .await
-            .expect_err("hash must fail");
+        let err = run(&job, pin(port)).await.expect_err("hash must fail");
         assert!(matches!(err, WebSeedError::HashMismatch(0)));
     }
 
@@ -208,9 +217,7 @@ mod tests {
             piece_len: 8,
             expected_sha1: [0u8; 20],
         };
-        let err = run(&job, Some(vec![format!("127.0.0.1:{port}").parse().unwrap()]))
-            .await
-            .expect_err("404");
+        let err = run(&job, pin(port)).await.expect_err("404");
         assert!(err.is_hard_failure(), "{err}");
     }
 
@@ -227,7 +234,9 @@ mod tests {
             piece_len: 8,
             expected_sha1: [0u8; 20],
         };
-        let err = fetch_piece(&job).await.expect_err("loopback must be refused");
+        let err = fetch_piece(&job)
+            .await
+            .expect_err("loopback must be refused");
         assert!(matches!(err, WebSeedError::SsrfBlockedIp(_)), "{err}");
     }
 }

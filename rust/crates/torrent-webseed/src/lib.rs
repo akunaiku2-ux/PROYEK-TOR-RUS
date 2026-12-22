@@ -7,8 +7,8 @@
 //! * [`fetch`]: fetch one piece from its file slices through the guard, then check its SHA-1.
 
 pub mod cooldown;
-pub mod fetch;
 pub mod error;
+pub mod fetch;
 pub mod sources;
 pub mod ssrf_guard;
 

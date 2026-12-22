@@ -189,13 +189,16 @@ impl<S: PieceSource> StreamReader<S> {
         if self.gate.current() != self.generation {
             return Err(ReadError::Cancelled);
         }
-        let want = clamp_read(requested).min(usize::try_from(self.total - self.pos).unwrap_or(usize::MAX));
+        let want =
+            clamp_read(requested).min(usize::try_from(self.total - self.pos).unwrap_or(usize::MAX));
         let bytes = self.source.read_at(self.pos, want).await?;
         if self.gate.current() != self.generation {
             return Err(ReadError::Cancelled);
         }
         if bytes.len() > want {
-            return Err(ReadError::Source("source returned more bytes than asked".into()));
+            return Err(ReadError::Source(
+                "source returned more bytes than asked".into(),
+            ));
         }
         self.pos += bytes.len() as u64;
         Ok(bytes)
@@ -214,13 +217,19 @@ mod tests {
 
     #[test]
     fn warm_up_is_head_only_for_plain_files() {
-        assert_eq!(warm_up_ranges(10 << 20, "doc.pdf"), vec![(0, WARM_HEAD_BYTES - 1)]);
+        assert_eq!(
+            warm_up_ranges(10 << 20, "doc.pdf"),
+            vec![(0, WARM_HEAD_BYTES - 1)]
+        );
     }
 
     #[test]
     fn warm_up_adds_tail_for_mp4_and_mkv() {
         let total = 100 << 20;
-        let expected = vec![(0, WARM_HEAD_BYTES - 1), (total - WARM_TAIL_BYTES, total - 1)];
+        let expected = vec![
+            (0, WARM_HEAD_BYTES - 1),
+            (total - WARM_TAIL_BYTES, total - 1),
+        ];
         assert_eq!(warm_up_ranges(total, "Movie.MP4"), expected);
         assert_eq!(warm_up_ranges(total, "clip.mkv"), expected);
     }
@@ -284,7 +293,8 @@ mod tests {
     async fn reads_whole_file_in_clamped_chunks() {
         let len = 600 * 1024;
         let src = memory(len, None);
-        let mut reader = StreamReader::new(Arc::clone(&src), len as u64, Arc::new(SeekGate::default()));
+        let mut reader =
+            StreamReader::new(Arc::clone(&src), len as u64, Arc::new(SeekGate::default()));
         let mut out = Vec::new();
         loop {
             let chunk = reader.read_chunk(1).await.unwrap();
@@ -317,7 +327,10 @@ mod tests {
         let gate = Arc::new(SeekGate::default());
         let src = memory(1000, Some(Arc::clone(&gate)));
         let mut reader = StreamReader::new(Arc::clone(&src), 1000, Arc::clone(&gate));
-        let err = reader.read_chunk(READ_MIN_BYTES).await.expect_err("cancelled");
+        let err = reader
+            .read_chunk(READ_MIN_BYTES)
+            .await
+            .expect_err("cancelled");
         assert_eq!(err, ReadError::Cancelled);
     }
 

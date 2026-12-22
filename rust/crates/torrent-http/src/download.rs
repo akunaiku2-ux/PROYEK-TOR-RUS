@@ -119,12 +119,7 @@ pub async fn download(
 }
 
 /// Fetch the inclusive byte range `start..=end` with retries. Used by web seeds (BAB 8.4).
-pub async fn fetch_range(
-    url: &Url,
-    start: u64,
-    end: u64,
-    net: &Net,
-) -> Result<Vec<u8>, HttpError> {
+pub async fn fetch_range(url: &Url, start: u64, end: u64, net: &Net) -> Result<Vec<u8>, HttpError> {
     if end < start {
         return Err(HttpError::ShortBody);
     }
@@ -248,9 +243,8 @@ async fn get_with_retry(
             Err(_) => false,
         };
         if !retryable || attempt >= MAX_RETRIES {
-            return outcome.and_then(|r| {
-                check_status(r, range.is_some(), ctx.validator.as_deref())
-            });
+            return outcome
+                .and_then(|r| check_status(r, range.is_some(), ctx.validator.as_deref()));
         }
         let hint = outcome
             .as_ref()

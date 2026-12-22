@@ -1,34 +1,46 @@
-//! HTTPS tests against a local TLS server with a test-only certificate (tests/fixtures).
+//! HTTPS tests against a local TLS server. The certificate is generated at test time (rcgen),
+//! so no private key is committed. Only the self-signed root is trusted, through `extra_roots`.
 
 use std::sync::Arc;
 
-use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 use torrent_http::{HttpError, Net, Options, download};
 
-const CERT_PEM: &[u8] = include_bytes!("fixtures/test-cert.pem");
-const KEY_PEM: &[u8] = include_bytes!("fixtures/test-key.pem");
-
-fn test_certs() -> Vec<CertificateDer<'static>> {
-    CertificateDer::pem_slice_iter(CERT_PEM)
-        .collect::<Result<_, _>>()
-        .expect("certificate fixture")
+/// A fresh self-signed identity for `localhost` and `127.0.0.1`.
+fn test_identity() -> (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>) {
+    let certified = rcgen::generate_simple_self_signed(vec![
+        "localhost".to_owned(),
+        "127.0.0.1".to_owned(),
+    ])
+    .expect("self-signed certificate");
+    let cert = certified.cert.der().clone();
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        certified.key_pair.serialize_der(),
+    ));
+    (vec![cert], key)
 }
 
-async fn tls_server(body: Arc<Vec<u8>>) -> u16 {
-    let key = PrivateKeyDer::from_pem_slice(KEY_PEM).expect("key fixture");
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_no_client_auth()
-    .with_single_cert(test_certs(), key)
-    .unwrap();
+/// The ring provider for the test server (the same one the client ships).
+#[allow(deprecated)] // rustls marks the constructor deprecated; it is the provider we ship.
+fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
+async fn tls_server(
+    body: Arc<Vec<u8>>,
+    certs: Vec<CertificateDer<'static>>,
+    key: PrivateKeyDer<'static>,
+) -> u16 {
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(ring_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .unwrap();
     let acceptor = TlsAcceptor::from(Arc::new(config));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -81,7 +93,8 @@ async fn https_download_is_verified_against_the_extra_root() {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    let port = tls_server(Arc::new(body.clone())).await;
+    let (certs, key) = test_identity();
+    let port = tls_server(Arc::new(body.clone()), certs.clone(), key).await;
     let dir = scratch("ok");
     let opts = Options {
         connections: 1,
@@ -89,7 +102,7 @@ async fn https_download_is_verified_against_the_extra_root() {
         net: Net {
             // Pinned to loopback: the SSRF guard already ran in production, and DNS is not used.
             pinned: Some(vec![format!("127.0.0.1:{port}").parse().unwrap()]),
-            extra_roots: test_certs(),
+            extra_roots: certs,
         },
     };
     let path = download(&format!("https://localhost:{port}/f/data.bin"), &dir, &opts)
@@ -101,7 +114,8 @@ async fn https_download_is_verified_against_the_extra_root() {
 
 #[tokio::test]
 async fn untrusted_certificate_is_refused() {
-    let port = tls_server(Arc::new(vec![1, 2, 3])).await;
+    let (certs, key) = test_identity();
+    let port = tls_server(Arc::new(vec![1, 2, 3]), certs, key).await;
     let dir = scratch("untrusted");
     let opts = Options {
         connections: 1,

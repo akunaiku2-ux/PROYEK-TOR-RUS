@@ -10,6 +10,9 @@ description = "Direct segmented HTTP/HTTPS downloader with work stealing (BAB 9)
 [lints.rust]
 unsafe_code = "forbid"
 
+[dev-dependencies]
+rcgen = "0.13"
+
 [dependencies]
 percent-encoding = "2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
