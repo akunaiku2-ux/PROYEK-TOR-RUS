@@ -89,10 +89,18 @@ jobs:
         env:
           RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
         run: |
+          set -o pipefail
           mkdir -p app-android/app/src/main/jniLibs
           cargo ndk -t arm64-v8a --platform 26 \
             -o app-android/app/src/main/jniLibs \
-            build --manifest-path rust/Cargo.toml --release -p torrent-ffi --locked
+            build --manifest-path rust/Cargo.toml --release -p torrent-ffi --locked 2>&1 | tee /tmp/ndk-build.log
+
+      - name: Annotate ndk build log
+        if: failure()
+        run: |
+          grep -E "^error|error\[|error:|cannot find|not found|failed" /tmp/ndk-build.log 2>/dev/null | sort -u | head -10 | while IFS= read -r l; do
+            echo "::error::NDK $(echo "$l" | head -c 300)"
+          done
 
       - name: Verify 16 KB ELF LOAD alignment & required symbols
         run: |
