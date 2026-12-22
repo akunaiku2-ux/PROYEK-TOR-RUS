@@ -5,8 +5,9 @@
 use crate::state::i18n::Lang;
 use iced::Task as Command;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum View {
+    #[default]
     Onboarding,
     Home,
     Library,
@@ -16,8 +17,9 @@ pub enum View {
     Settings,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Filter {
+    #[default]
     All,
     Downloading,
     Streaming,
@@ -37,8 +39,9 @@ impl Filter {
     ];
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ThemeMode {
+    #[default]
     System,
     Light,
     Dark,

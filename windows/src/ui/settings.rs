@@ -1,7 +1,7 @@
 //! Settings: appearance, player, limits, config export/import and about (UI §8.2).
 
-use iced::widget::{Element, button, column, container, pick_list, row, text, text_input, toggler};
-use iced::{Alignment::Center, Fill, Length, Theme};
+use iced::widget::{button, column, container, pick_list, row, text, text_input, toggler};
+use iced::{Element, Alignment::Center, Fill, Length, Theme};
 
 use crate::state::app_state::{AppState, LANG_CHOICES, Message, THEME_CHOICES};
 use crate::state::i18n::{TextKey, t};

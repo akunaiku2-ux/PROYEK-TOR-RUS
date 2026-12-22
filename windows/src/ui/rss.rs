@@ -1,8 +1,8 @@
 //! RSS auto-download rules (UI §8.2). Feeds arrive with the engine session; the screen
 //! provides the rule surface and honest empty states.
 
-use iced::widget::{Element, button, column, container, row, text};
-use iced::{Alignment::Center, Fill, Theme};
+use iced::widget::{button, column, container, row, text};
+use iced::{Element, Alignment::Center, Fill, Theme};
 
 use crate::state::app_state::{AppState, Message};
 use crate::state::i18n::{TextKey, t};

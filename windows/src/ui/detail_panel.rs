@@ -2,10 +2,8 @@
 //! The piece map renders verified progress as a deterministic piece grid until the live piece
 //! bitmap arrives with the engine session (core-ready); file priorities are real UI state.
 
-use iced::widget::{
-    Element, button, column, container, pick_list, progress_bar, row, scrollable, text,
-};
-use iced::{Alignment::Center, Fill, Length, Theme};
+use iced::widget::{button, column, container, pick_list, progress_bar, row, scrollable, text};
+use iced::{Element, Alignment::Center, Fill, Length, Theme};
 
 use crate::state::app_state::{AppState, FilePriority, Message, TorrentRow};
 use crate::state::format;
@@ -30,7 +28,7 @@ const PRIO_CHOICES: [FilePriority; 4] = [
 
 pub fn view<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
     let Some(t) = state.selected() else {
-        return container(ui::label(t(state.lang, TextKey::SelectTorrent), pal))
+        return container(ui::label(t_label(state, TextKey::SelectTorrent), pal))
             .padding(16)
             .width(Length::Fixed(380.0))
             .into();
@@ -185,18 +183,18 @@ fn overview_tab<'a>(t: &TorrentRow, state: &'a AppState, pal: Palette) -> Elemen
     .into()
 }
 
-fn pieces_tab<'a>(t: &'a TorrentRow, lang: Lang, pal: Palette) -> Element<'a, Message> {
+fn pieces_tab<'a>(torrent: &'a TorrentRow, lang: Lang, pal: Palette) -> Element<'a, Message> {
     // Deterministic piece states from verified progress until the live bitmap arrives (M4).
     const COLS: usize = 32;
     const PIECES: usize = 128;
-    let done = (t.percent() * PIECES as f64) as usize;
+    let done = (torrent.percent() * PIECES as f64) as usize;
     let mut grid = column![].spacing(2);
     for chunk in (0..PIECES).collect::<Vec<_>>().chunks(COLS) {
         let mut line = row![].spacing(2);
         for &i in chunk {
             let state = if i < done {
                 3u8
-            } else if i == done && t.verified_bytes < t.total_bytes {
+            } else if i == done && torrent.verified_bytes < torrent.total_bytes {
                 2
             } else {
                 0

@@ -1,7 +1,7 @@
 //! Library: Continue Watching (Stream-Only cache) and Completed downloads (UI §8.2).
 
-use iced::widget::{Element, button, column, container, row, text};
-use iced::{Alignment::Center, Fill, Theme};
+use iced::widget::{button, column, container, row, text};
+use iced::{Element, Alignment::Center, Fill, Theme};
 
 use crate::state::app_state::{AppState, Message};
 use crate::state::format;

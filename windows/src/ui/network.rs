@@ -1,7 +1,7 @@
 //! Network: loopback/TUN status, global speed caps, proxy and diagnostics (UI §8.2).
 
-use iced::widget::{Element, column, container, row, slider};
-use iced::{Alignment::Center, Fill, Theme};
+use iced::widget::{column, container, row, slider};
+use iced::{Element, Alignment::Center, Fill, Theme};
 
 use crate::state::app_state::{AppState, Message};
 use crate::state::format;

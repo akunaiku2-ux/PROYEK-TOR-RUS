@@ -5,8 +5,8 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use iced::keyboard::{self, Key, key};
-use iced::widget::{Element, button, column, container, row, scrollable, stack, text, text_input};
-use iced::{Alignment::Center, Element as El, Fill, Length, Subscription, Task as Command, Theme};
+use iced::widget::{button, column, container, row, scrollable, stack, text, text_input};
+use iced::{Alignment::Center, Element, Fill, Length, Subscription, Task as Command, Theme};
 
 use crate::platform;
 use crate::state::app_state::{AppState, Message};
@@ -154,7 +154,7 @@ impl App {
         Subscription::batch(vec![keys, ticks, closes])
     }
 
-    fn view(&self) -> El<'_, Message> {
+    fn view(&self) -> Element<'_, Message> {
         let state = &self.state;
         let pal = ui::palette_of(state);
 

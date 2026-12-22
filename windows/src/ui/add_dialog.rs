@@ -1,8 +1,8 @@
 //! Add Torrent dialog: Magnet / .torrent file / HTTP URL tabs, Stream-Only options,
 //! advanced settings preview (UI §8.2). Rendered as a modal layer over the shell.
 
-use iced::widget::{Element, button, checkbox, column, container, row, text, text_input, toggler};
-use iced::{Alignment::Center, Fill, Length, Theme};
+use iced::widget::{button, checkbox, column, container, row, text, text_input, toggler};
+use iced::{Element, Alignment::Center, Fill, Length, Theme};
 
 use crate::state::app_state::{AddTab, AppState, Message};
 use crate::state::i18n::{TextKey, t};

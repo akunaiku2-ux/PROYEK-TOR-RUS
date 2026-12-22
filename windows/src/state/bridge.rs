@@ -5,6 +5,7 @@
 use std::path::Path;
 use torrent_core::{CoreConfig, TlsMode, TorrentEngine};
 
+#[derive(Debug)]
 pub struct EngineBridge {
     version: String,
 }
