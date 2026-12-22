@@ -84,3 +84,21 @@ native web seeds. Proxy support (SOCKS5 and HTTP) for web seeds was also chosen 
 - With an HTTP proxy, the proxy resolves names itself, so pinning cannot be enforced on that path.
   SOCKS5 with pinned addresses sends the checked IP to the proxy.
 
+### Implementation (M2, supersedes "pending" above)
+- The fork patch is kept as a file: `rust/patches/0001-store-verified-piece.patch`. It is made
+  against `088b5c98` and adds `TorrentStateLive::store_verified_piece` and
+  `PieceTracker::reserve_specific`, so bytes verified by `torrent-webseed` can be written into
+  the engine. Pieces that are complete or in flight are refused.
+- `scripts/prepare-rqbit.sh` downloads `https://codeload.github.com/anefzaoui/rqbit/tar.gz/088b5c98…`,
+  checks the SHA-256 `3365dcde68308a13403849ccd154a3726bb357a87d50aa5db874232a1b78699b`, extracts
+  it to `third_party/rqbit-088b5c98/` (git-ignored), and applies the patches. Every job that runs
+  cargo runs it first.
+- `rust/Cargo.toml` has a `[patch."https://github.com/anefzaoui/rqbit.git"]` section that maps the
+  11 rqbit crates used by the lock to that folder. `torrent-engine` keeps the git dependency.
+- Known limits: `windows/` (AGENT-UI) is a separate workspace, so the `[patch]` does not reach it.
+  Its build needs the same prepare step. `windows-core-check` no longer uses `--locked`, because the
+  lock changes with the patch; the `lockfile` job resolves it.
+- The DNS rebinding gap in ADR-0006 stays open until the engine calls the fetcher through
+  `store_verified_piece` and the web seed client in the fork pins addresses. This patch does not
+  add pinning yet.
+

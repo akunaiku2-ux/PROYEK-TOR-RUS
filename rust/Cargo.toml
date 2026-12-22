@@ -36,3 +36,18 @@ strip = "symbols"
 opt-level = "s"
 # Must stay "unwind" so catch_unwind at the torrent-ffi boundary works (HC-08).
 panic = "unwind"
+
+# ADR-0002 (revised, M2): the pinned rqbit source with alirin patches. Run
+# scripts/prepare-rqbit.sh before any cargo command. Keys must match the git URL in torrent-engine.
+[patch."https://github.com/anefzaoui/rqbit.git"]
+librqbit = { path = "../third_party/rqbit-088b5c98/crates/librqbit" }
+librqbit-bencode = { path = "../third_party/rqbit-088b5c98/crates/bencode" }
+librqbit-buffers = { path = "../third_party/rqbit-088b5c98/crates/buffers" }
+librqbit-clone-to-owned = { path = "../third_party/rqbit-088b5c98/crates/clone_to_owned" }
+librqbit-core = { path = "../third_party/rqbit-088b5c98/crates/librqbit_core" }
+librqbit-dht = { path = "../third_party/rqbit-088b5c98/crates/dht" }
+librqbit-lsd = { path = "../third_party/rqbit-088b5c98/crates/librqbit_lsd" }
+librqbit-peer-protocol = { path = "../third_party/rqbit-088b5c98/crates/peer_binary_protocol" }
+librqbit-sha1-wrapper = { path = "../third_party/rqbit-088b5c98/crates/sha1w" }
+librqbit-tracker-comms = { path = "../third_party/rqbit-088b5c98/crates/tracker_comms" }
+librqbit-upnp = { path = "../third_party/rqbit-088b5c98/crates/upnp" }

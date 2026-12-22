@@ -25,6 +25,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch rqbit and apply patches
+        run: bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt
@@ -51,6 +53,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch rqbit and apply patches
+        run: bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy
@@ -80,6 +84,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch rqbit and apply patches
+        run: bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
@@ -121,6 +127,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch rqbit and apply patches
+        run: bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
       - uses: dtolnay/rust-toolchain@1.100.1
       - name: Install cargo-deny (prebuilt)
         uses: taiki-e/install-action@v2
@@ -149,6 +157,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch rqbit and apply patches
+        run: bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
       - uses: dtolnay/rust-toolchain@1.100.1
       - name: Resolve Cargo.lock (missing) or sync it (stale after manifest changes)
         working-directory: rust
