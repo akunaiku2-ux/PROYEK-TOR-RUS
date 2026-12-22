@@ -50,6 +50,7 @@ fn engine_config(dir: &Path, listen: SocketAddr) -> EngineConfig {
         mse: MseMode::Enabled,
         listen: Some(listen),
         dht: false,
+        proxy: None,
     }
 }
 

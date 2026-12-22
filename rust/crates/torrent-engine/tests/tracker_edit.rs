@@ -30,6 +30,7 @@ async fn replace_trackers_keeps_hash_and_paused_state() {
         mse: MseMode::Enabled,
         listen: None,
         dht: false,
+        proxy: None,
     })
     .await
     .expect("start");

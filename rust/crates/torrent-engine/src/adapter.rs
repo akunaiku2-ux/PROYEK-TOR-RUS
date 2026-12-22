@@ -54,6 +54,9 @@ pub struct EngineConfig {
     pub listen: Option<SocketAddr>,
     /// DHT and local service discovery. Off keeps a session hermetic (tests, LAN-only use).
     pub dht: bool,
+    /// Outbound proxy (SOCKS5 or HTTP CONNECT, BAB 9.4) for web seed fallback fetches. `None`
+    /// connects directly.
+    pub proxy: Option<torrent_http::Proxy>,
 }
 
 /// Byte-level progress of one torrent, as reported by the engine.
@@ -83,6 +86,8 @@ pub struct Engine {
     sources: Mutex<HashMap<String, AddSource>>,
     /// Hashes with a running fallback web seed task (one per torrent).
     fallbacks: Arc<Mutex<HashSet<String>>>,
+    /// Proxy for web seed fallback fetches, from [`EngineConfig::proxy`].
+    proxy: Option<torrent_http::Proxy>,
     events: broadcast::Sender<EngineEvent>,
     next_id: AtomicU64,
 }
@@ -125,6 +130,7 @@ impl Engine {
             handles: Mutex::new(HashMap::new()),
             sources: Mutex::new(HashMap::new()),
             fallbacks: Arc::new(Mutex::new(HashSet::new())),
+            proxy: cfg.proxy,
             events,
             next_id: AtomicU64::new(1),
         })
@@ -497,7 +503,6 @@ impl Engine {
         &self,
         hash: &str,
         bases: Vec<String>,
-        proxy: Option<torrent_http::Proxy>,
     ) -> Result<()> {
         let handle = self.handle(hash)?;
         let mut urls = Vec::with_capacity(bases.len());
@@ -527,6 +532,7 @@ impl Engine {
                 return Ok(());
             }
         }
+        let proxy = self.proxy.clone();
         let fallbacks = Arc::clone(&self.fallbacks);
         let session = Arc::clone(&self.session);
         let key = hash.to_owned();
