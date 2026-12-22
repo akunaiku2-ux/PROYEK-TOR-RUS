@@ -85,6 +85,15 @@ jobs:
         with:
           tool: cargo-ndk
 
+      - name: Prepare patched rqbit (handoff #10 follow-up)
+        shell: bash
+        run: |
+          if [ -f "${{ github.workspace }}/scripts/prepare-rqbit.sh" ]; then
+            bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
+          else
+            echo "scripts/prepare-rqbit.sh not on main yet (PR #7 pending); skipping"
+          fi
+
       - name: Build libtorrent_ffi.so (arm64-v8a ONLY, 16 KB aligned)
         env:
           RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
