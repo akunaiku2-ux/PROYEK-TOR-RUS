@@ -5,7 +5,14 @@ edition = "2024"
 rust-version = "1.100.1"
 license = "Apache-2.0"
 publish = false
-description = "SQLite persistence with embedded migrations; rusqlite >= 0.43.0 (BAB 6)."
+description = "SQLite ledger for torrents, piece journal, trackers and settings (BAB 6). rusqlite >= 0.43.0 (RUSTSEC-2026-0459)."
+
+[dependencies]
+# CORE-HC-07: rusqlite >= 0.43.0 with bundled SQLite (>= 3.54.1 enforced at runtime in Db::open).
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+sha2 = "0.10"
+hex = "0.4"
+thiserror = "2"
 
 [lints.rust]
 unsafe_code = "forbid"
