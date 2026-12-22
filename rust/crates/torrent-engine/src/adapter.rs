@@ -305,6 +305,24 @@ impl Engine {
         Ok(())
     }
 
+    /// Per-file priority levels as last set (see [`crate::policy::file_levels`]).
+    pub fn file_priorities(&self, hash: &str) -> Result<Vec<u8>> {
+        Ok(self.handle(hash)?.file_priorities())
+    }
+
+    /// File indices selected for download, or `None` when every file is selected.
+    pub fn only_files(&self, hash: &str) -> Result<Option<Vec<usize>>> {
+        Ok(self.handle(hash)?.only_files())
+    }
+
+    /// Whether piece selection is in-order (sequential) rather than rarest first.
+    pub fn is_sequential(&self, hash: &str) -> Result<bool> {
+        Ok(matches!(
+            self.handle(hash)?.piece_order(),
+            PieceOrder::InOrder { .. }
+        ))
+    }
+
     /// `true`: in-order (streaming) piece selection. `false`: rarest first.
     pub fn set_sequential(&self, hash: &str, sequential: bool) -> Result<()> {
         let order = if sequential {

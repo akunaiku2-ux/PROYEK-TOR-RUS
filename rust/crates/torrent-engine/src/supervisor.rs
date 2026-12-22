@@ -7,9 +7,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
+use tokio::task::JoinHandle;
 use torrent_db::Db;
 
-use crate::adapter::Engine;
+use crate::adapter::{Engine, Progress};
 use crate::events::{EngineEvent, RecoveryReason, SeedStopReason};
 use crate::journal;
 use crate::ledger_guard::{
@@ -139,5 +140,71 @@ pub async fn seeding_monitor(
 pub fn recovery_reason_name(reason: RecoveryReason) -> &'static str {
     match reason {
         RecoveryReason::StuckNearDone => "stuck_near_done",
+    }
+}
+
+/// The supervision loops of one torrent, started together by [`supervise`].
+pub struct Supervision {
+    stop: watch::Sender<bool>,
+    tasks: Vec<JoinHandle<()>>,
+    engine: Arc<Engine>,
+    db: Arc<Db>,
+    hash: String,
+}
+
+/// Start the checkpoint loop, the stuck-piece watchdog and the seeding monitor for one torrent.
+/// Call it when a torrent is resumed. The watchdog reads the in-flight hint that was recorded at
+/// the last pause (bug #773). Each loop shares `engine` and `db`.
+pub fn supervise(
+    engine: Arc<Engine>,
+    db: Arc<Db>,
+    hash: String,
+    limits: ShareLimits,
+    no_seed: bool,
+) -> journal::Result<Supervision> {
+    let hint = journal::in_flight_hint(&db, &hash)?;
+    let (stop, rx) = watch::channel(false);
+    // Each task returns `()`: the loops report their own outcomes through the ledger and events.
+    let checkpoint = tokio::spawn({
+        let (engine, db, hash, rx) = (
+            Arc::clone(&engine),
+            Arc::clone(&db),
+            hash.clone(),
+            rx.clone(),
+        );
+        async move {
+            let _ = checkpoint_loop(engine, db, hash, rx).await;
+        }
+    });
+    let watchdog = tokio::spawn(stuck_piece_watchdog(
+        Arc::clone(&engine),
+        hash.clone(),
+        hint,
+        rx.clone(),
+    ));
+    let seeding = tokio::spawn({
+        let (engine, hash) = (Arc::clone(&engine), hash.clone());
+        async move {
+            let _ = seeding_monitor(engine, hash, limits, no_seed, rx).await;
+        }
+    });
+    Ok(Supervision {
+        stop,
+        tasks: vec![checkpoint, watchdog, seeding],
+        engine,
+        db,
+        hash,
+    })
+}
+
+impl Supervision {
+    /// Stop every loop, wait for them to finish, then write one final checkpoint so the ledger
+    /// matches the engine at the moment supervision ended.
+    pub async fn stop(self) -> journal::Result<Progress> {
+        let _ = self.stop.send(true);
+        for task in self.tasks {
+            let _ = task.await;
+        }
+        journal::checkpoint(&self.engine, &self.db, &self.hash)
     }
 }
