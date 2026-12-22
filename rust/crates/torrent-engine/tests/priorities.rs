@@ -34,6 +34,7 @@ async fn priorities_wanted_files_and_sequential_round_trip() {
         listen: None,
         dht: false,
         proxy: None,
+        stream: None,
     })
     .await
     .expect("start engine");

@@ -14,6 +14,7 @@ pub mod piece_map;
 pub mod policy;
 pub mod registry;
 pub mod sanitize;
+pub mod stream_book;
 pub mod supervisor;
 #[cfg(rqbit_patched)]
 pub mod webseed_fallback;

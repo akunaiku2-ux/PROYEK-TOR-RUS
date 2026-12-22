@@ -70,6 +70,7 @@ async fn stream_reader_returns_the_exact_bytes_of_a_torrent_file() {
         listen: Some(free_loopback()),
         dht: false,
         proxy: None,
+        stream: None,
     })
     .await
     .expect("start engine");

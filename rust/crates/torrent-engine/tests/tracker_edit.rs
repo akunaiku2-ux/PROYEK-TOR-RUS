@@ -31,6 +31,7 @@ async fn replace_trackers_keeps_hash_and_paused_state() {
         listen: None,
         dht: false,
         proxy: None,
+        stream: None,
     })
     .await
     .expect("start");

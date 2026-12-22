@@ -193,6 +193,11 @@ impl CacheBudget {
         cache_policy::eviction_plan(&stream_only, self.quota_bytes)
     }
 
+    /// Every entry, in no particular order.
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.values()
+    }
+
     /// Forget an entry after its files were removed. Returns the removed entry.
     pub fn remove(&mut self, id: &str) -> Option<Entry> {
         self.entries.remove(id)

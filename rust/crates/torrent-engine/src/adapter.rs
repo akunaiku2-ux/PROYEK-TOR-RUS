@@ -25,6 +25,11 @@ use torrent_stream::reader::{PieceSource, ReadError};
 use crate::events::EngineEvent;
 use crate::policy::{MseMode, tracker_edit_allowed};
 use crate::registry::{Registry, RegistryError};
+use crate::stream_book::{
+    StreamBook, StreamCacheConfig, StreamGuard, lock_budget, now_ms, open_cache_entry,
+};
+use torrent_stream::cache_budget::stream_tmp_dir;
+use torrent_stream::cache_policy::clamp_grace;
 
 #[derive(Debug, Error)]
 pub enum EngineError {
@@ -57,6 +62,8 @@ pub struct EngineConfig {
     /// Outbound proxy (SOCKS5 or HTTP CONNECT, BAB 9.4) for web seed fallback fetches. `None`
     /// connects directly.
     pub proxy: Option<torrent_http::Proxy>,
+    /// Stream cache for stream-only playback (BAB 10.4). `None` disables stream-only torrents.
+    pub stream: Option<StreamCacheConfig>,
 }
 
 /// Byte-level progress of one torrent, as reported by the engine.
@@ -90,6 +97,8 @@ pub struct Engine {
     /// Proxy for web seed fallback fetches, from [`EngineConfig::proxy`].
     #[cfg_attr(not(rqbit_patched), allow(dead_code))]
     proxy: Option<torrent_http::Proxy>,
+    book: Arc<StreamBook>,
+    stream_cfg: Option<StreamCacheConfig>,
     events: broadcast::Sender<EngineEvent>,
     next_id: AtomicU64,
 }
@@ -121,6 +130,15 @@ impl Engine {
                 require_utp: false,
             });
         }
+        if let Some(stream) = &cfg.stream {
+            // Stream-only files are temporary. The cache index is in memory, so files from an
+            // earlier run have no entry and are removed here.
+            let _ = std::fs::remove_dir_all(stream.cache_dir.join("stream_tmp"));
+        }
+        let book = Arc::new(StreamBook::new(
+            cfg.stream.is_some(),
+            cfg.stream.as_ref().map_or(0, |s| s.quota_bytes),
+        ));
         let session = Session::new_with_opts(cfg.output_dir, opts)
             .await
             .map_err(|e| EngineError::Engine(e.to_string()))?;
@@ -133,6 +151,8 @@ impl Engine {
             sources: Mutex::new(HashMap::new()),
             fallbacks: Arc::new(Mutex::new(HashSet::new())),
             proxy: cfg.proxy,
+            book,
+            stream_cfg: cfg.stream,
             events,
             next_id: AtomicU64::new(1),
         })
@@ -432,6 +452,8 @@ impl Engine {
 /// The stream type is generic so this module never has to name librqbit's `FileStream`.
 pub struct TorrentFileSource<S> {
     stream: AsyncMutex<S>,
+    /// Closes the stream when the source drops (warm-up restore, cache handle).
+    _guard: StreamGuard,
 }
 
 impl<S> PieceSource for TorrentFileSource<S>
@@ -463,24 +485,201 @@ where
 
 impl Engine {
     /// Open file `file_index` of a torrent as a stream source. Waits for the initial check, so
-    /// cached pieces are trusted only after they were verified.
+    /// cached pieces are trusted only after they were verified. While the source lives, the file
+    /// is warmed up (BAB 10.3). Dropping the last source of a torrent restores its priorities.
     pub async fn open_file_source(
         &self,
         hash: &str,
         file_index: usize,
     ) -> Result<TorrentFileSource<impl AsyncRead + AsyncSeek + Unpin + Send + use<>>> {
         self.wait_until_initialized(hash).await?;
-        // BAB 10.3 warm-up: in-order pieces, with the first and last pieces requested first so
-        // that container headers and MP4/MKV indexes arrive early.
-        self.set_sequential(hash, true)?;
         let handle = self.handle(hash)?;
+        let cache_id = if self.book.is_stream_only(hash) {
+            let (budget, cfg) = match (self.book.budget(), self.stream_cfg.as_ref()) {
+                (Some(b), Some(c)) => (b, c),
+                _ => {
+                    return Err(EngineError::Engine(
+                        "stream cache is not configured".to_owned(),
+                    ));
+                }
+            };
+            let relative = handle
+                .with_metadata(|m| {
+                    m.file_infos
+                        .get(file_index)
+                        .map(|f| f.relative_filename.clone())
+                })
+                .map_err(|e| EngineError::Engine(e.to_string()))?
+                .ok_or_else(|| EngineError::Engine(format!("no file {file_index}")))?;
+            Some(
+                open_cache_entry(budget, &cfg.cache_dir, hash, file_index, relative)
+                    .map_err(EngineError::Engine)?,
+            )
+        } else {
+            None
+        };
+        let guard = self.book.open(&handle, hash, file_index, cache_id);
         let stream = handle
             .stream(file_index)
             .await
             .map_err(|e| EngineError::Engine(e.to_string()))?;
         Ok(TorrentFileSource {
             stream: AsyncMutex::new(stream),
+            _guard: guard,
         })
+    }
+
+    /// Add a torrent whose files are streamed and then removed (BAB 10.4). The torrent writes to
+    /// `<cache_dir>/stream_tmp/<hash>/`. Only `.torrent` bytes are accepted, because the folder
+    /// name needs the info hash before the add.
+    pub async fn add_stream_only_bytes(&self, bytes: Vec<u8>, paused: bool) -> Result<String> {
+        let cfg = self
+            .stream_cfg
+            .as_ref()
+            .ok_or_else(|| EngineError::Engine("stream cache is not configured".to_owned()))?;
+        let hash = {
+            let meta = librqbit::torrent_from_bytes(&bytes)
+                .map_err(|e| EngineError::Engine(format!("{e:?}")))?;
+            meta.info_hash.as_string()
+        };
+        let folder = stream_tmp_dir(&cfg.cache_dir, &hash);
+        // `overwrite` lets a replay within the grace period reuse the files already in the
+        // folder: pieces are verified, not downloaded again. The folder is ours (stream_tmp).
+        let opts = AddTorrentOptions {
+            paused,
+            overwrite: true,
+            output_folder: Some(folder.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let hash = self.add(AddSource::Bytes(bytes), opts).await?;
+        self.book.mark_stream_only(&hash);
+        Ok(hash)
+    }
+
+    /// Delete stream-only files whose grace period ended, and evict the least recently used ones
+    /// above the quota (BAB 10.4). Files with an open stream are never removed. Returns the
+    /// info hashes of the torrents that were removed.
+    pub async fn sweep_stream_cache(&self) -> Result<Vec<String>> {
+        let (Some(budget), Some(cfg)) = (self.book.budget(), self.stream_cfg.as_ref()) else {
+            return Ok(Vec::new());
+        };
+        // Refresh the verified byte counts first, so the quota uses real sizes.
+        let torrents: Vec<(String, String)> = {
+            let b = lock_budget(budget);
+            b.entries()
+                .map(|e| (e.id.clone(), e.torrent_id.clone()))
+                .collect()
+        };
+        for (id, torrent) in &torrents {
+            if let Ok(p) = self.progress(torrent) {
+                let _ = lock_budget(budget).set_bytes(id, p.progress_bytes);
+            }
+        }
+        let now = now_ms();
+        let victims: Vec<String> = {
+            let b = lock_budget(budget);
+            let mut ids = b.due_deletions(now, clamp_grace(cfg.grace_secs));
+            ids.extend(b.eviction_plan());
+            ids
+        };
+        let mut torrent_ids: Vec<String> = {
+            let b = lock_budget(budget);
+            victims
+                .iter()
+                .filter_map(|id| b.get(id).map(|e| e.torrent_id.clone()))
+                .collect()
+        };
+        torrent_ids.sort();
+        torrent_ids.dedup();
+
+        let mut removed = Vec::new();
+        for torrent in torrent_ids {
+            // A torrent with any open stream keeps all its files.
+            if self.book.has_open_streams(&torrent) {
+                continue;
+            }
+            if self.handle(&torrent).is_ok() {
+                self.remove(&torrent, true).await?;
+            }
+            let _ = std::fs::remove_dir_all(stream_tmp_dir(&cfg.cache_dir, &torrent));
+            {
+                let mut b = lock_budget(budget);
+                let owned: Vec<String> = b
+                    .entries()
+                    .filter(|e| e.torrent_id == torrent)
+                    .map(|e| e.id.clone())
+                    .collect();
+                for id in owned {
+                    b.remove(&id);
+                }
+            }
+            self.book.unmark_stream_only(&torrent);
+            removed.push(torrent);
+        }
+        Ok(removed)
+    }
+
+    /// Turn a stream-only torrent into a normal download (BAB 10.4, `keep_streamed_file`). The
+    /// files move from the cache to `target_dir` without rewriting them, and the torrent is added
+    /// again there with its existing data. Refused while a stream of the torrent is open, and for
+    /// a target on another volume (the move is a rename).
+    pub async fn keep_streamed_file(&self, hash: &str, target_dir: &std::path::Path) -> Result<()> {
+        let cfg = self
+            .stream_cfg
+            .as_ref()
+            .ok_or_else(|| EngineError::Engine("stream cache is not configured".to_owned()))?;
+        if !self.book.is_stream_only(hash) {
+            return Err(EngineError::Engine(format!(
+                "{hash} is not a stream-only torrent"
+            )));
+        }
+        if self.book.has_open_streams(hash) {
+            return Err(EngineError::Engine(format!(
+                "{hash} still has an open stream"
+            )));
+        }
+        let bytes = match self.sources.lock().map_err(|_| poisoned())?.get(hash) {
+            Some(AddSource::Bytes(b)) => b.clone(),
+            _ => {
+                return Err(EngineError::Engine(
+                    "stream-only torrents come from bytes".to_owned(),
+                ));
+            }
+        };
+        let paused = self.is_paused(hash)?;
+        let src = stream_tmp_dir(&cfg.cache_dir, hash);
+
+        self.remove(hash, false).await?;
+        std::fs::create_dir_all(target_dir).map_err(|e| EngineError::Engine(e.to_string()))?;
+        if src.exists() {
+            for entry in std::fs::read_dir(&src).map_err(|e| EngineError::Engine(e.to_string()))? {
+                let entry = entry.map_err(|e| EngineError::Engine(e.to_string()))?;
+                std::fs::rename(entry.path(), target_dir.join(entry.file_name()))
+                    .map_err(|e| EngineError::Engine(format!("move failed: {e}")))?;
+            }
+        }
+        let _ = std::fs::remove_dir_all(&src);
+
+        self.book.unmark_stream_only(hash);
+        if let Some(budget) = self.book.budget() {
+            let mut b = lock_budget(budget);
+            let owned: Vec<String> = b
+                .entries()
+                .filter(|e| e.torrent_id == hash)
+                .map(|e| e.id.clone())
+                .collect();
+            for id in owned {
+                b.remove(&id);
+            }
+        }
+        let opts = AddTorrentOptions {
+            paused,
+            overwrite: true,
+            output_folder: Some(target_dir.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        self.add(AddSource::Bytes(bytes), opts).await?;
+        Ok(())
     }
 }
 

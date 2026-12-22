@@ -51,6 +51,7 @@ fn engine_config(dir: &Path, listen: SocketAddr) -> EngineConfig {
         listen: Some(listen),
         dht: false,
         proxy: None,
+        stream: None,
     }
 }
 
