@@ -334,3 +334,53 @@ async fn subtitle_endpoint_serves_srt_as_webvtt_and_limits_streams() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn piece_backed_subtitles_are_read_through_the_source() {
+    let srt = b"1\r\n00:00:01,000 --> 00:00:02,500\r\nHalo\r\n".to_vec();
+    let files = vec![torrent_stream::reader::PieceFile {
+        path: "Subs/Movie.en.srt".to_owned(),
+        total: srt.len() as u64,
+        source: Arc::new(MemSource(srt)),
+    }];
+    let server = StreamServer::start().await.expect("start");
+    let url = server
+        .grant_pieces_with_files(
+            "Movie.mkv",
+            1000,
+            Arc::new(MemSource(vec![7u8; 1000])),
+            files,
+            torrent_stream::token::Kind::Internal {
+                session_id: "subs".to_owned(),
+            },
+        )
+        .expect("grant");
+    let (_, target) = token_and_target(&url);
+    let token = target
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_owned();
+
+    let req = format!("GET /{token}/sub/0/Subs/Movie.en.srt HTTP/1.1\r\nHost: x\r\n\r\n");
+    let (head, body) = raw(server.local_addr(), &req).await;
+    assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
+    assert_eq!(
+        header(&head, "Content-Type").as_deref(),
+        Some("text/vtt; charset=utf-8")
+    );
+    let text = String::from_utf8(body).expect("utf8");
+    assert!(text.starts_with("WEBVTT"));
+    assert!(text.contains("00:00:01.000 --> 00:00:02.500"));
+
+    let missing = format!("GET /{token}/sub/5/none.srt HTTP/1.1\r\nHost: x\r\n\r\n");
+    let (head, _) = raw(server.local_addr(), &missing).await;
+    assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+
+    // The video itself still streams from the same grant.
+    let video = format!("GET /{token}/Movie.mkv HTTP/1.1\r\nHost: x\r\nRange: bytes=0-9\r\n\r\n");
+    let (head, body) = raw(server.local_addr(), &video).await;
+    assert!(head.starts_with("HTTP/1.1 206"), "{head}");
+    assert_eq!(body, vec![7u8; 10]);
+}

@@ -1,11 +1,12 @@
 //! Stream tokens: 16 CSPRNG bytes as 32 lowercase hex characters (BAB 10.1).
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use subtle::ConstantTimeEq;
 use thiserror::Error;
 
-use crate::reader::SharedSource;
+use crate::reader::{PieceFile, SharedSource};
 
 /// Raw token length in bytes before hex encoding.
 pub const TOKEN_BYTES: usize = 16;
@@ -70,8 +71,13 @@ pub enum Kind {
 pub enum Backing {
     /// A file on disk at `Grant::path`.
     Disk,
-    /// A torrent file read through a piece source. `total` is its size in bytes.
-    Pieces { source: SharedSource, total: u64 },
+    /// A torrent file read through a piece source. `total` is its size in bytes. `files` are
+    /// the other files of the torrent that may be served (subtitles).
+    Pieces {
+        source: SharedSource,
+        total: u64,
+        files: Arc<Vec<PieceFile>>,
+    },
 }
 
 /// A token that grants read access to one file.

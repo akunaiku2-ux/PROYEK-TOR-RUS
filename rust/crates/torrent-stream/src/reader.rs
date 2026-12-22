@@ -185,6 +185,25 @@ impl std::fmt::Debug for SharedSource {
     }
 }
 
+/// A file of a piece-backed torrent that the server may read, such as one of its subtitles.
+pub struct PieceFile {
+    /// Path inside the torrent, `/`-separated.
+    pub path: String,
+    /// File size in bytes.
+    pub total: u64,
+    /// Reads verified bytes of this file.
+    pub source: Arc<dyn DynPieceSource>,
+}
+
+impl std::fmt::Debug for PieceFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PieceFile")
+            .field("path", &self.path)
+            .field("total", &self.total)
+            .finish_non_exhaustive()
+    }
+}
+
 impl PieceSource for SharedSource {
     fn read_at(
         &self,

@@ -23,7 +23,7 @@ use tokio::task::JoinHandle;
 
 use crate::range::{RangeOutcome, parse_range};
 use crate::reader::{
-    DynPieceSource, READ_MAX_BYTES, SeekGate, SharedSource, StreamLimiter, StreamReader,
+    DynPieceSource, PieceFile, READ_MAX_BYTES, SeekGate, SharedSource, StreamLimiter, StreamReader,
 };
 use crate::subtitles::{SubtitleFile, discover, is_subtitle, srt_to_vtt, subtitle_mime};
 use crate::token::{Backing, Kind, TokenError, TokenRegistry, clamp_external_ttl};
@@ -32,6 +32,8 @@ use crate::token::{Backing, Kind, TokenError, TokenRegistry, clamp_external_ttl}
 const MAX_HEAD_BYTES: usize = 8 * 1024;
 /// How long an idle keep-alive connection stays open.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Largest subtitle file served from a torrent. Bigger files get `404`.
+const MAX_PIECE_SUBTITLE_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum ServerError {
@@ -123,18 +125,15 @@ impl StreamServer {
         source: Arc<dyn DynPieceSource>,
         session_id: &str,
     ) -> Result<String, ServerError> {
-        let backing = Backing::Pieces {
-            source: SharedSource::new(source),
+        self.grant_pieces_with_files(
+            file_name,
             total,
-        };
-        let token = self.lock().grant_with_backing(
-            PathBuf::from(file_name),
+            source,
+            Vec::new(),
             Kind::Internal {
                 session_id: session_id.to_owned(),
             },
-            backing,
-        )?;
-        Ok(self.url_for(&token, Path::new(file_name)))
+        )
     }
 
     /// Grant an external player access to a torrent file read through `source`. The lifetime
@@ -148,15 +147,33 @@ impl StreamServer {
     ) -> Result<String, ServerError> {
         let lifetime_ms = clamp_external_ttl(ttl_secs).saturating_mul(1000);
         let expires_at_ms = now_ms().saturating_add(lifetime_ms);
+        self.grant_pieces_with_files(
+            file_name,
+            total,
+            source,
+            Vec::new(),
+            Kind::External { expires_at_ms },
+        )
+    }
+
+    /// Grant access to a torrent file together with the other torrent files it may need, such
+    /// as subtitles served at `/<token>/sub/<index>/<name>`. Returns the URL.
+    pub fn grant_pieces_with_files(
+        &self,
+        file_name: &str,
+        total: u64,
+        source: Arc<dyn DynPieceSource>,
+        files: Vec<PieceFile>,
+        kind: Kind,
+    ) -> Result<String, ServerError> {
         let backing = Backing::Pieces {
             source: SharedSource::new(source),
             total,
+            files: Arc::new(files),
         };
-        let token = self.lock().grant_with_backing(
-            PathBuf::from(file_name),
-            Kind::External { expires_at_ms },
-            backing,
-        )?;
+        let token = self
+            .lock()
+            .grant_with_backing(PathBuf::from(file_name), kind, backing)?;
         Ok(self.url_for(&token, Path::new(file_name)))
     }
 
@@ -280,22 +297,21 @@ async fn handle_request(
             };
             (meta.len(), None)
         }
-        Backing::Pieces { source, total } => (total, Some(source)),
+        Backing::Pieces {
+            source,
+            total,
+            files,
+        } => (total, Some((source, files))),
     };
     let segments: Vec<&str> = target.trim_start_matches('/').split('/').collect();
     if segments.get(1) == Some(&"sub") {
-        if pieces.is_some() {
-            // Subtitle files are not read through the piece source yet.
-            return respond(socket, 404, "Not Found", &[], keep_alive).await;
-        }
-        return serve_subtitle(
-            socket,
-            &path,
-            segments.get(2).copied(),
-            head_only,
-            keep_alive,
-        )
-        .await;
+        let index = segments.get(2).copied();
+        return match pieces {
+            Some((_, files)) => {
+                serve_piece_subtitle(socket, &path, &files, index, head_only, keep_alive).await
+            }
+            None => serve_subtitle(socket, &path, index, head_only, keep_alive).await,
+        };
     }
     // BAB 10.3: at most MAX_CONCURRENT_STREAMS media responses at a time.
     let Some(_permit) = shared.streams.try_acquire() else {
@@ -340,7 +356,7 @@ async fn handle_request(
         return Ok(());
     }
     match pieces {
-        Some(source) => send_pieces(socket, source, total, start, len).await,
+        Some((source, _)) => send_pieces(socket, source, total, start, len).await,
         None => send_disk(socket, &path, start, len).await,
     }
 }
@@ -591,4 +607,68 @@ async fn serve_subtitle(
         socket.write_all(&body).await?;
     }
     Ok(())
+}
+
+/// `GET /<token>/sub/<index>/<name>` for a piece-backed grant: a subtitle read through its source.
+async fn serve_piece_subtitle(
+    socket: &mut TcpStream,
+    video: &Path,
+    files: &[PieceFile],
+    index: Option<&str>,
+    head_only: bool,
+    keep_alive: bool,
+) -> io::Result<()> {
+    let Some(index) = index.and_then(|s| s.parse::<usize>().ok()) else {
+        return respond(socket, 404, "Not Found", &[], keep_alive).await;
+    };
+    let video_name = video
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let candidates: Vec<(String, bool)> = files.iter().map(|f| (f.path.clone(), true)).collect();
+    let list = discover(&video_name, &candidates);
+    let Some(entry) = list.get(index) else {
+        return respond(socket, 404, "Not Found", &[], keep_alive).await;
+    };
+    let Some(file) = files.iter().find(|f| f.path == entry.path) else {
+        return respond(socket, 404, "Not Found", &[], keep_alive).await;
+    };
+    if file.total > MAX_PIECE_SUBTITLE_BYTES {
+        return respond(socket, 404, "Not Found", &[], keep_alive).await;
+    }
+    let raw = read_piece_file(file).await?;
+    let body = if entry.path.to_ascii_lowercase().ends_with(".srt") {
+        srt_to_vtt(&String::from_utf8_lossy(&raw)).into_bytes()
+    } else {
+        raw
+    };
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: {}\r\n\r\n",
+        subtitle_mime(&entry.path),
+        body.len(),
+        connection_value(keep_alive)
+    );
+    socket.write_all(head.as_bytes()).await?;
+    if !head_only {
+        socket.write_all(&body).await?;
+    }
+    Ok(())
+}
+
+/// Read a whole (small) torrent file through its piece source.
+async fn read_piece_file(file: &PieceFile) -> io::Result<Vec<u8>> {
+    let source = SharedSource::new(Arc::clone(&file.source));
+    let mut reader = StreamReader::new(Arc::new(source), file.total, Arc::new(SeekGate::default()));
+    let mut out = Vec::with_capacity(usize::try_from(file.total).unwrap_or(0));
+    while u64::try_from(out.len()).unwrap_or(u64::MAX) < file.total {
+        let chunk = reader
+            .read_chunk(READ_MAX_BYTES)
+            .await
+            .map_err(|e| io::Error::other(e.to_string()))?;
+        if chunk.is_empty() {
+            break;
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
 }
