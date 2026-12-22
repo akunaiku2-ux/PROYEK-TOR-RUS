@@ -499,11 +499,7 @@ impl Engine {
     /// seed URLs (`http`/`https` only). Hostnames are allowed here, because `fetch_piece` checks
     /// and pins their addresses. Only one fetcher runs per torrent. Torrents with padding files
     /// are refused for now.
-    pub fn start_webseed_fallback(
-        &self,
-        hash: &str,
-        bases: Vec<String>,
-    ) -> Result<()> {
+    pub fn start_webseed_fallback(&self, hash: &str, bases: Vec<String>) -> Result<()> {
         let handle = self.handle(hash)?;
         let mut urls = Vec::with_capacity(bases.len());
         for raw in &bases {
