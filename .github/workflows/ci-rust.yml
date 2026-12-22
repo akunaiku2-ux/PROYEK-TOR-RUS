@@ -34,16 +34,20 @@ jobs:
         run: |
           set -o pipefail
           cargo fmt --all -- --check 2>&1 | tee "${{ github.workspace }}/ci-fmt.txt"
+      - name: Annotate compiler errors (readable via the check-run annotations API)
+        if: failure()
+        run: |
+          sed 's/\x1b\[[0-9;]*m//g' "${{ github.workspace }}/ci-fmt.txt" | grep -E -A2 '^error|^warning: unused|panicked at|FAILED' | head -120 | sed -E 's/^/::error::/' || true
       - name: Post fmt output to the pull request on failure
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Push runs have no pull_request number: find the open PR for this branch.
-          PR=$(gh pr list --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
+          PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
           if [ -z "$PR" ]; then echo 'no open PR for this branch'; exit 0; fi
           { echo "fmt failed (last 60 KB of output)"; echo '```'; tail -c 60000 "${{ github.workspace }}/ci-fmt.txt"; echo '```'; } > "${{ github.workspace }}/comment.md"
-          gh pr comment "$PR" --body-file "${{ github.workspace }}/comment.md"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "${{ github.workspace }}/comment.md"
 
   clippy:
     name: clippy
@@ -68,16 +72,20 @@ jobs:
         run: |
           set -o pipefail
           cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tee "${{ github.workspace }}/ci-clippy.txt"
+      - name: Annotate compiler errors (readable via the check-run annotations API)
+        if: failure()
+        run: |
+          sed 's/\x1b\[[0-9;]*m//g' "${{ github.workspace }}/ci-clippy.txt" | grep -E -A2 '^error|^warning: unused|panicked at|FAILED' | head -120 | sed -E 's/^/::error::/' || true
       - name: Post clippy output to the pull request on failure
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Push runs have no pull_request number: find the open PR for this branch.
-          PR=$(gh pr list --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
+          PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
           if [ -z "$PR" ]; then echo 'no open PR for this branch'; exit 0; fi
           { echo "clippy failed (last 60 KB of output)"; echo '```'; tail -c 60000 "${{ github.workspace }}/ci-clippy.txt"; echo '```'; } > "${{ github.workspace }}/comment.md"
-          gh pr comment "$PR" --body-file "${{ github.workspace }}/comment.md"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "${{ github.workspace }}/comment.md"
 
   test:
     name: test
@@ -100,16 +108,20 @@ jobs:
         run: |
           set -o pipefail
           cargo test --workspace 2>&1 | tee "${{ github.workspace }}/ci-test.txt"
+      - name: Annotate compiler errors (readable via the check-run annotations API)
+        if: failure()
+        run: |
+          sed 's/\x1b\[[0-9;]*m//g' "${{ github.workspace }}/ci-test.txt" | grep -E -A2 '^error|^warning: unused|panicked at|FAILED' | head -120 | sed -E 's/^/::error::/' || true
       - name: Post test output to the pull request on failure
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Push runs have no pull_request number: find the open PR for this branch.
-          PR=$(gh pr list --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
+          PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
           if [ -z "$PR" ]; then echo 'no open PR for this branch'; exit 0; fi
           { echo "test failed (last 60 KB of output)"; echo '```'; tail -c 60000 "${{ github.workspace }}/ci-test.txt"; echo '```'; } > "${{ github.workspace }}/comment.md"
-          gh pr comment "$PR" --body-file "${{ github.workspace }}/comment.md"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "${{ github.workspace }}/comment.md"
       - name: Refuse OpenSSL in the dependency graph (CORE-HC-05)
         run: |
           if cargo tree -i openssl-sys --workspace -e normal 2>/dev/null; then
@@ -149,10 +161,10 @@ jobs:
           cargo deny check advisories licenses bans sources > deny.txt 2>&1
           rc=$?
           echo "cargo-deny exit code: $rc"
-          PR=$(gh pr list --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
+          PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
           if [ "$rc" -ne 0 ] && [ -n "$PR" ]; then
             { echo "cargo-deny exit code $rc (full output below)"; echo '```'; tail -c 60000 deny.txt; echo '```'; } > comment.md
-            gh pr comment "$PR" --body-file comment.md || true
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file comment.md || true
           fi
           exit $rc
         env:
