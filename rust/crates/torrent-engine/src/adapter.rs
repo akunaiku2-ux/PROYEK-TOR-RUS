@@ -3,11 +3,17 @@
 //! Handles never leave this module. Callers address torrents by lowercase info-hash hex.
 
 use std::collections::{HashMap, HashSet};
+use std::net::SocketAddr;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use librqbit::{AddTorrent, AddTorrentResponse, ManagedTorrent, Session, SessionOptions};
+use librqbit::limits::LimitsConfig;
+use librqbit::{
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, ListenerMode, ListenerOptions,
+    ManagedTorrent, Session, SessionOptions,
+};
 use thiserror::Error;
 
 use crate::policy::MseMode;
@@ -19,8 +25,8 @@ pub enum EngineError {
     Engine(String),
     #[error("unknown torrent {0}")]
     Unknown(String),
-    /// Refused to remove: metadata is not resolved yet. The fork's `Session::delete` panics in this
-    /// state (`expect("TODO")`), so the adapter never calls it.
+    /// Refused to remove: metadata is not resolved yet. The fork's `Session::delete` panics in
+    /// this state (`expect("TODO")`), so the adapter never calls it.
     #[error("torrent {0} has no resolved metadata yet; retry when it is resolved")]
     NotResolved(String),
     #[error(transparent)]
@@ -34,6 +40,18 @@ pub type Result<T> = std::result::Result<T, EngineError>;
 pub struct EngineConfig {
     pub output_dir: PathBuf,
     pub mse: MseMode,
+    /// TCP listen address for incoming peers. `None` means outgoing connections only.
+    pub listen: Option<SocketAddr>,
+    /// DHT and local service discovery. Off keeps a session hermetic (tests, LAN-only use).
+    pub dht: bool,
+}
+
+/// Byte-level progress of one torrent, as reported by the engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    pub progress_bytes: u64,
+    pub total_bytes: u64,
+    pub finished: bool,
 }
 
 /// The engine: one rqbit session plus the handles it manages.
@@ -46,10 +64,26 @@ pub struct Engine {
 
 impl Engine {
     pub async fn start(cfg: EngineConfig) -> Result<Self> {
-        let opts = SessionOptions {
+        let mut opts = SessionOptions {
             fastresume: true,
             ..Default::default()
         };
+        if !cfg.dht {
+            opts.dht = None;
+            opts.disable_local_service_discovery = true;
+        }
+        if let Some(addr) = cfg.listen {
+            opts.listen = Some(ListenerOptions {
+                mode: ListenerMode::TcpOnly,
+                listen_addr: addr,
+                enable_upnp_port_forwarding: false,
+                utp_opts: None,
+                announce_port: None,
+                ipv4_only: addr.is_ipv4(),
+                max_pending_incoming_handshake_checks: 256,
+                require_utp: false,
+            });
+        }
         let session = Session::new_with_opts(cfg.output_dir, opts)
             .await
             .map_err(|e| EngineError::Engine(e.to_string()))?;
@@ -62,22 +96,38 @@ impl Engine {
         })
     }
 
-    /// Add a magnet link. Returns the lowercase info-hash hex. Adding an existing torrent is not an
-    /// error: the existing handle is returned (concurrent-add safe, see [`Registry`]).
+    /// Add a magnet link. Returns the lowercase info-hash hex. Adding an existing torrent is not
+    /// an error: the existing handle is returned (concurrent-add safe, see [`Registry`]).
     pub async fn add_magnet(&self, uri: &str, paused: bool) -> Result<String> {
-        self.add(AddTorrent::from_url(uri.to_owned()), paused).await
+        let opts = AddTorrentOptions {
+            paused,
+            ..Default::default()
+        };
+        self.add(AddTorrent::from_url(uri.to_owned()), opts).await
     }
 
     /// Add a `.torrent` file from its bytes.
     pub async fn add_torrent_bytes(&self, bytes: Vec<u8>, paused: bool) -> Result<String> {
-        self.add(AddTorrent::from_bytes(bytes), paused).await
+        self.add_torrent_bytes_with_peers(bytes, Vec::new(), paused)
+            .await
     }
 
-    async fn add(&self, add: AddTorrent<'_>, paused: bool) -> Result<String> {
-        let opts = librqbit::AddTorrentOptions {
+    /// Add a `.torrent` file and connect to the given peers first.
+    pub async fn add_torrent_bytes_with_peers(
+        &self,
+        bytes: Vec<u8>,
+        peers: Vec<SocketAddr>,
+        paused: bool,
+    ) -> Result<String> {
+        let opts = AddTorrentOptions {
             paused,
+            initial_peers: Some(peers),
             ..Default::default()
         };
+        self.add(AddTorrent::from_bytes(bytes), opts).await
+    }
+
+    async fn add(&self, add: AddTorrent<'_>, opts: AddTorrentOptions) -> Result<String> {
         // Network work happens here, outside every lock.
         let resp = self
             .session
@@ -114,6 +164,16 @@ impl Engine {
             .ok_or_else(|| EngineError::Unknown(hash.to_owned()))
     }
 
+    /// Current byte progress of a torrent.
+    pub fn progress(&self, hash: &str) -> Result<Progress> {
+        let s = self.handle(hash)?.stats();
+        Ok(Progress {
+            progress_bytes: s.progress_bytes,
+            total_bytes: s.total_bytes,
+            finished: s.finished,
+        })
+    }
+
     pub async fn pause(&self, hash: &str) -> Result<()> {
         let h = self.handle(hash)?;
         self.session
@@ -132,6 +192,16 @@ impl Engine {
 
     pub fn is_paused(&self, hash: &str) -> Result<bool> {
         Ok(self.handle(hash)?.is_paused())
+    }
+
+    /// Cap download speed for one torrent. `None` means unlimited.
+    pub fn set_download_limit(&self, hash: &str, bytes_per_sec: Option<u32>) -> Result<()> {
+        let h = self.handle(hash)?;
+        h.set_ratelimits(LimitsConfig {
+            upload_bps: None,
+            download_bps: bytes_per_sec.and_then(NonZeroU32::new),
+        });
+        Ok(())
     }
 
     /// Restrict downloads to these file indices (file priorities: skipped files are absent).

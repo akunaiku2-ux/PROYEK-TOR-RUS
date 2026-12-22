@@ -13,5 +13,11 @@ description = "Adapter over the pinned rqbit fork (ADR-0002). No librqbit type l
 librqbit = { version = "9.1.0", git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f", default-features = false, features = ["rust-tls"] }
 thiserror = "2"
 
+[dev-dependencies]
+# Loopback swarm test (BAB 16): ledger reopen and byte-exact SHA-256 comparison.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+sha2 = "0.10"
+torrent-db = { path = "../torrent-db" }
+
 [lints.rust]
 unsafe_code = "forbid"
