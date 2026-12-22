@@ -137,6 +137,8 @@ jobs:
           if [ "${{ steps.build.outputs.test }}" != "0" ]; then annotate_log test /tmp/test.log; fi
           if [ "${{ steps.build.outputs.lint }}" != "0" ]; then annotate_log lint /tmp/lint.log; fi
           if [ "${{ steps.build.outputs.assemble }}" != "0" ]; then annotate_log assemble /tmp/assemble.log; fi
+          grep -E "FAILED|AssertionError|expected:" /tmp/test.log 2>/dev/null | sort -u | head -8 | while read -r l; do echo "::error::T! $(echo "$l" | head -c 300)"; done
+          grep -E ": Error: " /tmp/lint.log 2>/dev/null | sort -u | head -8 | while read -r l; do echo "::error::L! $(echo "$l" | head -c 300)"; done
           # PR comment via JSON payload (same pattern as ci-windows-debug.yml).
           if [ -n "${{ github.event.pull_request.number }}" ]; then
             python3 -c "import json,sys; json.dump({'body': open('report-clean.md').read()}, open('payload.json','w'))"
