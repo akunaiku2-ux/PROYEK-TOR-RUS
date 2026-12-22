@@ -18,7 +18,8 @@ object ExternalPlayerLauncher {
 
     /** A stream URL must point at the loopback streaming server before we hand it out. */
     fun isSafeLoopbackUrl(url: String): Boolean {
-        val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        // Pure JVM parsing so the loopback rule is unit-testable (§12).
+        val parsed = runCatching { java.net.URI(url) }.getOrNull() ?: return false
         val scheme = parsed.scheme?.lowercase() ?: return false
         if (scheme != "http" && scheme != "https") return false
         val host = parsed.host?.lowercase() ?: return false

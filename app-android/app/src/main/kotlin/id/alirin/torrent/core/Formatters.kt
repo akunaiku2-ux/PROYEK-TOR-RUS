@@ -58,9 +58,13 @@ object PieceMapDecoder {
         if (pieceCount <= 0) return emptyList()
         val out = ArrayList<PieceState>(pieceCount)
         for (i in 0 until pieceCount) {
-            val byteIndex = i / 2
-            val shift = if (i % 2 == 0) 0 else 2
-            val bits = if (byteIndex < bitmap.size) (bitmap[byteIndex].toInt() shr shift) and 0b11 else 0
+            val byteIndex = i / 4
+            val shift = (3 - (i % 4)) * 2
+            val bits = if (bitmap.isNotEmpty() && byteIndex < bitmap.size) {
+                (bitmap[byteIndex].toInt() shr shift) and 0b11
+            } else {
+                0
+            }
             out.add(
                 when (bits) {
                     1 -> PieceState.PRIORITY

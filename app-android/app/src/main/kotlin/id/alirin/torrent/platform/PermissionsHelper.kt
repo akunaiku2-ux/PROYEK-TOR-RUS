@@ -31,7 +31,7 @@ object PermissionsHelper {
         }
 
     fun allFilesGranted(context: Context): Boolean =
-        Environment.isExternalStorageManager() ||
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.MANAGE_EXTERNAL_STORAGE) ==
             PackageManager.PERMISSION_GRANTED
 
