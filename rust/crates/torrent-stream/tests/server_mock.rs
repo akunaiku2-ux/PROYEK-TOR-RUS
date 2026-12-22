@@ -177,3 +177,47 @@ async fn server_binds_only_to_loopback() {
     assert!(server.local_addr().ip().is_loopback());
     assert!(server.local_addr().ip().is_ipv4());
 }
+
+#[tokio::test]
+async fn subtitle_endpoint_serves_srt_as_webvtt_and_limits_streams() {
+    let dir = std::env::temp_dir().join(format!("alirin-sub-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("Subs")).expect("dir");
+    let video = dir.join("Movie.2026.mkv");
+    std::fs::write(&video, b"not really a video").expect("video");
+    std::fs::write(
+        dir.join("Movie.2026.id.srt"),
+        "1\r\n00:00:01,000 --> 00:00:02,500\r\nHalo\r\n",
+    )
+    .expect("srt");
+    std::fs::write(dir.join("Subs").join("Other.ass"), "[Script Info]\n").expect("ass");
+
+    let server = StreamServer::start().await.expect("server");
+    let url = server.grant_internal(&video, "s1").expect("grant");
+    let (_, target) = token_and_target(&url);
+    let token = target.trim_start_matches('/').split('/').next().unwrap().to_owned();
+
+    // The list order is the endpoint index: the prefix-matching .srt comes first.
+    let list = server.subtitles_for(&video);
+    assert_eq!(list[0].path, "Movie.2026.id.srt");
+    assert_eq!(list[0].language, Some("id"));
+
+    let req = format!("GET /{token}/sub/0/Movie.2026.id.srt HTTP/1.1\r\nHost: x\r\n\r\n");
+    let (head, body) = raw(server.local_addr(), &req).await;
+    assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
+    assert_eq!(header(&head, "Content-Type").as_deref(), Some("text/vtt; charset=utf-8"));
+    let text = String::from_utf8(body).expect("utf8");
+    assert!(text.starts_with("WEBVTT\n\n"));
+    assert!(text.contains("00:00:01.000 --> 00:00:02.500"));
+
+    let missing = format!("GET /{token}/sub/9/none.srt HTTP/1.1\r\nHost: x\r\n\r\n");
+    let (head, _) = raw(server.local_addr(), &missing).await;
+    assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+
+    // A subtitle request with a wrong token is refused like any other.
+    let forged = "GET /00000000000000000000000000000000/sub/0/a.srt HTTP/1.1\r\nHost: x\r\n\r\n";
+    let (head, _) = raw(server.local_addr(), forged).await;
+    assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

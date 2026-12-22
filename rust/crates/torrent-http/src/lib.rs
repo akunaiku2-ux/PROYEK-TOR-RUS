@@ -4,9 +4,8 @@
 //! * [`segment`]: segment plan and the work-stealing table (pure, CI-tested).
 //! * [`retry`]: backoff schedule and retryable statuses.
 //! * [`finalize`]: SHA-256 check, `sync_all`, and rename without overwriting.
-//! * [`client`] and [`download`]: HTTP/1.1 over plain TCP (`http://` only in this build).
-//!
-//! `https://` needs the rustls client and is not in this crate yet (see the M2 report).
+//! * [`transport`]: TCP and TLS (rustls, ring, Mozilla roots), optional DNS pinning.
+//! * [`client`] and [`download`]: HTTP/1.1 over [`transport`]; `If-Range` on segment requests.
 
 pub mod client;
 pub mod disposition;
@@ -15,6 +14,8 @@ pub mod error;
 pub mod finalize;
 pub mod retry;
 pub mod segment;
+pub mod transport;
 
-pub use download::{Options, Probe, download, probe};
+pub use download::{Options, Probe, download, fetch_range, probe, probe_with};
+pub use transport::Net;
 pub use error::HttpError;

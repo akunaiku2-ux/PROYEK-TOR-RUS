@@ -28,4 +28,18 @@ pub enum WebSeedError {
     UnsafeComponent,
     #[error("network error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("transfer failed: {0}")]
+    Transfer(#[from] torrent_http::HttpError),
+    #[error("piece {0} did not match its SHA-1 hash")]
+    HashMismatch(u64),
+}
+
+impl WebSeedError {
+    /// Hard failures (`404`, `410`, `403`) start a cooldown at once. Others count as soft.
+    pub fn is_hard_failure(&self) -> bool {
+        matches!(
+            self,
+            WebSeedError::Transfer(torrent_http::HttpError::Status(404 | 410 | 403))
+        )
+    }
 }

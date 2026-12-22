@@ -5,13 +5,17 @@
 //! * [`server`]: the loopback HTTP server bound to `127.0.0.1` only.
 //! * [`subtitles`] and [`cache_policy`]: pure decision logic.
 //!
-//! Not in this crate yet: reading pieces from a live torrent (needs the engine's stream handle
-//! and the cancel-on-seek hook). See the M2 report in `docs/`.
+//! * [`reader`]: warm-up ranges, the four-stream cap, cancel-on-seek, and [`reader::PieceSource`].
+//!
+//! The engine adapter that implements `PieceSource` over a live `ManagedTorrent` is not written
+//! yet. Until it is, the reader runs only against an in-memory source in tests.
 
 pub mod cache_policy;
 pub mod range;
+pub mod reader;
 pub mod server;
 pub mod subtitles;
 pub mod token;
 
 pub use server::{ServerError, StreamServer};
+pub use subtitles::SubtitleFile;

@@ -124,3 +124,52 @@ mod tests {
         assert_eq!(found[2].language, None);
     }
 }
+
+/// Convert SubRip (`.srt`) to WebVTT in memory (BAB 10.5). Timestamps use `.` for milliseconds,
+/// line endings become `\n`, and a leading byte-order mark is removed.
+pub fn srt_to_vtt(srt: &str) -> String {
+    let text = srt.strip_prefix('\u{feff}').unwrap_or(srt);
+    let mut out = String::with_capacity(text.len() + 16);
+    out.push_str("WEBVTT\n\n");
+    for line in text.lines() {
+        if line.contains("-->") {
+            out.push_str(&line.replace(',', "."));
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Content type for serving a subtitle file of this extension.
+pub fn subtitle_mime(path: &str) -> &'static str {
+    match extension(path).as_deref() {
+        Some("srt" | "vtt") => "text/vtt; charset=utf-8",
+        Some("ass" | "ssa") => "text/x-ssa; charset=utf-8",
+        _ => "text/plain; charset=utf-8",
+    }
+}
+
+#[cfg(test)]
+mod vtt_tests {
+    use super::*;
+
+    #[test]
+    fn srt_becomes_webvtt_with_dot_milliseconds() {
+        let srt = "\u{feff}1\r\n00:00:01,500 --> 00:00:03,000\r\nHalo, dunia\r\n";
+        let vtt = srt_to_vtt(srt);
+        assert!(vtt.starts_with("WEBVTT\n\n"));
+        assert!(vtt.contains("00:00:01.500 --> 00:00:03.000\n"));
+        // Commas in the text itself are kept.
+        assert!(vtt.contains("Halo, dunia\n"));
+        assert!(!vtt.contains('\r'));
+    }
+
+    #[test]
+    fn mime_types_by_extension() {
+        assert_eq!(subtitle_mime("a.SRT"), "text/vtt; charset=utf-8");
+        assert_eq!(subtitle_mime("a.ass"), "text/x-ssa; charset=utf-8");
+        assert_eq!(subtitle_mime("a.sub"), "text/plain; charset=utf-8");
+    }
+}

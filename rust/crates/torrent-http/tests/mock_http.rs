@@ -188,6 +188,7 @@ async fn segmented_download_is_byte_exact_and_verified() {
     let opts = Options {
         connections: 4,
         expected_sha256: Some(expected),
+        ..Default::default()
     };
     let path = download(&url, &dir, &opts).await.expect("download");
     assert_eq!(path.file_name().unwrap(), "image.bin");
@@ -210,6 +211,7 @@ async fn sha256_mismatch_removes_the_partial_file() {
     let opts = Options {
         connections: 1,
         expected_sha256: Some("00".repeat(32)),
+        ..Default::default()
     };
     let err = download(&url, &dir, &opts).await.expect_err("must fail");
     assert!(matches!(err, HttpError::ShaMismatch { .. }), "{err}");
@@ -241,15 +243,5 @@ async fn second_download_of_same_name_gets_a_counter() {
     let second = download(&url, &dir, &Options::default()).await.unwrap();
     assert_eq!(first.file_name().unwrap(), "doc.txt");
     assert_eq!(second.file_name().unwrap(), "doc (1).txt");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[tokio::test]
-async fn https_is_refused_without_network() {
-    let dir = scratch("https");
-    let err = download("https://example.com/x", &dir, &Options::default())
-        .await
-        .expect_err("https unsupported in this build");
-    assert!(matches!(err, HttpError::UnsupportedScheme(_)));
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -18,6 +18,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
 use crate::range::{RangeOutcome, parse_range};
+use crate::reader::StreamLimiter;
+use crate::subtitles::{SubtitleFile, discover, is_subtitle, srt_to_vtt, subtitle_mime};
 use crate::token::{Kind, TokenError, TokenRegistry, clamp_external_ttl};
 
 /// Largest request head accepted.
@@ -33,6 +35,7 @@ pub enum ServerError {
 
 struct Shared {
     tokens: Mutex<TokenRegistry>,
+    streams: Arc<StreamLimiter>,
 }
 
 /// A running loopback stream server. Dropping it stops accepting connections.
@@ -49,6 +52,7 @@ impl StreamServer {
         let addr = listener.local_addr()?;
         let shared = Arc::new(Shared {
             tokens: Mutex::new(TokenRegistry::default()),
+            streams: Arc::new(StreamLimiter::default()),
         });
         let accept_shared = Arc::clone(&shared);
         let accept = tokio::spawn(async move {
@@ -105,6 +109,12 @@ impl StreamServer {
     /// Revoke one token now. Returns `true` if it existed.
     pub fn revoke(&self, token: &str) -> bool {
         self.lock().revoke(token)
+    }
+
+    /// Subtitle files next to the video at `video_path`, in the order their endpoint indexes use
+    /// (`/<token>/sub/<index>/<name>`). Subtitles in subfolders are included.
+    pub fn subtitles_for(&self, video_path: &Path) -> Vec<SubtitleFile> {
+        subtitle_list(video_path)
     }
 
     /// Revoke every internal grant of a stream session.
@@ -183,6 +193,20 @@ async fn serve_connection(mut socket: TcpStream, shared: Arc<Shared>) -> io::Res
     };
     let Ok(meta) = tokio::fs::metadata(&path).await else {
         return respond(&mut socket, 404, "Not Found", &[]).await;
+    };
+    let segments: Vec<&str> = target.trim_start_matches('/').split('/').collect();
+    if segments.get(1) == Some(&"sub") {
+        return serve_subtitle(&mut socket, &path, segments.get(2).copied(), head_only).await;
+    }
+    // BAB 10.3: at most MAX_CONCURRENT_STREAMS media responses at a time.
+    let Some(_permit) = shared.streams.try_acquire() else {
+        return respond(
+            &mut socket,
+            429,
+            "Too Many Requests",
+            &[("Retry-After", "5".to_owned())],
+        )
+        .await;
     };
     let total = meta.len();
     let mime = mime_for(&path);
@@ -321,4 +345,76 @@ pub fn mime_for(path: &Path) -> &'static str {
         "ass" | "ssa" => "text/x-ssa",
         _ => "application/octet-stream",
     }
+}
+
+/// Subtitle files next to `video`, with their endpoint indexes.
+fn subtitle_list(video: &Path) -> Vec<SubtitleFile> {
+    let dir = video.parent().unwrap_or_else(|| Path::new("."));
+    let video_name = video
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut candidates = Vec::new();
+    collect_files(dir, "", 3, &mut candidates);
+    discover(&video_name, &candidates)
+}
+
+/// Walk `root/rel` for regular files up to `depth` folders deep. Symbolic links are skipped, so
+/// the listing cannot leave the torrent folder.
+fn collect_files(root: &Path, rel: &str, depth: u8, out: &mut Vec<(String, bool)>) {
+    let Ok(entries) = std::fs::read_dir(root.join(rel)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let child = if rel.is_empty() {
+            name
+        } else {
+            format!("{rel}/{name}")
+        };
+        if kind.is_dir() && depth > 0 {
+            collect_files(root, &child, depth - 1, out);
+        } else if kind.is_file() && is_subtitle(&child) {
+            // Files on disk are all candidates. The engine's Skip flags apply in the core layer.
+            out.push((child, true));
+        }
+    }
+}
+
+/// `GET /<token>/sub/<index>/<name>`: one subtitle file. `.srt` is converted to WebVTT.
+async fn serve_subtitle(
+    socket: &mut TcpStream,
+    video: &Path,
+    index: Option<&str>,
+    head_only: bool,
+) -> io::Result<()> {
+    let Some(index) = index.and_then(|s| s.parse::<usize>().ok()) else {
+        return respond(socket, 404, "Not Found", &[]).await;
+    };
+    let list = subtitle_list(video);
+    let Some(entry) = list.get(index) else {
+        return respond(socket, 404, "Not Found", &[]).await;
+    };
+    let dir = video.parent().unwrap_or_else(|| Path::new("."));
+    let Ok(raw) = tokio::fs::read(dir.join(&entry.path)).await else {
+        return respond(socket, 404, "Not Found", &[]).await;
+    };
+    let body = if entry.path.to_ascii_lowercase().ends_with(".srt") {
+        srt_to_vtt(&String::from_utf8_lossy(&raw)).into_bytes()
+    } else {
+        raw
+    };
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        subtitle_mime(&entry.path),
+        body.len()
+    );
+    socket.write_all(head.as_bytes()).await?;
+    if !head_only {
+        socket.write_all(&body).await?;
+    }
+    socket.shutdown().await
 }

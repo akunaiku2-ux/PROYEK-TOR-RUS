@@ -1,13 +1,13 @@
-//! Minimal HTTP/1.1 client over plain TCP (`http://` only in this build).
+//! Minimal HTTP/1.1 client over [`crate::transport`] (`http://` and `https://`).
 //!
 //! Each request sends `Connection: close` and reads the response to the end, so framing is
 //! simple. Chunked responses are refused rather than mis-read.
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use url::Url;
 
 use crate::error::HttpError;
+use crate::transport::{Net, connect};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Response {
@@ -26,11 +26,11 @@ impl Response {
     }
 }
 
-/// Parse a URL and accept only `http`.
+/// Parse a URL and accept `http` and `https`.
 pub fn parse_http_url(raw: &str) -> Result<Url, HttpError> {
     let url = Url::parse(raw)?;
     match url.scheme() {
-        "http" => Ok(url),
+        "http" | "https" => Ok(url),
         other => Err(HttpError::UnsupportedScheme(other.to_owned())),
     }
 }
@@ -40,11 +40,10 @@ pub async fn request(
     url: &Url,
     method: &str,
     extra: &[(&str, String)],
+    net: &Net,
 ) -> Result<Response, HttpError> {
     let host = url.host_str().ok_or(HttpError::MalformedResponse)?;
-    let bare_host = host.trim_start_matches('[').trim_end_matches(']');
-    let port = url.port_or_known_default().unwrap_or(80);
-    let mut socket = TcpStream::connect((bare_host, port)).await?;
+    let mut socket = connect(url, net).await?;
 
     let mut target = url.path().to_owned();
     if let Some(query) = url.query() {
@@ -63,10 +62,26 @@ pub async fn request(
     }
     req.push_str("\r\n");
     socket.write_all(req.as_bytes()).await?;
+    socket.flush().await?;
 
-    let mut raw = Vec::new();
-    socket.read_to_end(&mut raw).await?;
+    let raw = read_all(&mut socket).await?;
     parse_response(&raw)
+}
+
+/// Read until EOF. Some TLS servers close without `close_notify`; that counts as EOF once bytes
+/// were received. Truncated bodies are caught later by the length checks.
+async fn read_all<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Vec<u8>, HttpError> {
+    let mut raw = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    loop {
+        match reader.read(&mut chunk).await {
+            Ok(0) => break,
+            Ok(n) => raw.extend_from_slice(&chunk[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && !raw.is_empty() => break,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(raw)
 }
 
 /// Parse a complete raw response.
@@ -129,11 +144,12 @@ mod tests {
     }
 
     #[test]
-    fn https_is_refused_in_this_build() {
+    fn http_and_https_are_accepted_other_schemes_refused() {
+        assert!(parse_http_url("https://example.com/a").is_ok());
+        assert!(parse_http_url("http://127.0.0.1:8080/a").is_ok());
         assert!(matches!(
-            parse_http_url("https://example.com/a"),
+            parse_http_url("ftp://example.com/a"),
             Err(HttpError::UnsupportedScheme(_))
         ));
-        assert!(parse_http_url("http://127.0.0.1:8080/a").is_ok());
     }
 }

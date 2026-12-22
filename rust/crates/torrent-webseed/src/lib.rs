@@ -4,11 +4,13 @@
 //! * [`sources`]: BEP 19 URL building (single- and multi-file) and piece-to-file spans.
 //! * [`cooldown`]: per-source failure tracking with 60 s / 300 s / 1800 s cooldowns.
 //!
-//! Byte transfer over HTTP(S) for web seeds is not in this crate yet (see the M2 report).
+//! * [`fetch`]: fetch one piece from its file slices through the guard, then check its SHA-1.
 
 pub mod cooldown;
+pub mod fetch;
 pub mod error;
 pub mod sources;
 pub mod ssrf_guard;
 
 pub use error::WebSeedError;
+pub use fetch::{PieceJob, TorrentFile, fetch_piece};

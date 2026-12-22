@@ -5,13 +5,15 @@ edition = "2024"
 rust-version = "1.100.1"
 license = "Apache-2.0"
 publish = false
-description = "BEP 19 web seeds and the anti-SSRF guard (BAB 8)."
+description = "BEP 19 web seeds with SSRF guard and piece verification (BAB 8)."
 
 [lints.rust]
 unsafe_code = "forbid"
 
 [dependencies]
 percent-encoding = "2"
+sha1 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["net", "macros", "rt", "time"] }
+torrent-http = { version = "0.1.0", path = "../torrent-http" }
 url = "2"
