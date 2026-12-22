@@ -65,8 +65,10 @@ jobs:
             "$MANAGER" "platforms;android-37" > /tmp/sdk2.log 2>&1 || echo "::error::platforms;android-37 also failed"
           fi
           if [ ! -d "$SDK/platforms/android-37" ]; then
-            echo "::error::android-37 platform missing after install; listing candidates:"
-            "$MANAGER" --list 2>/dev/null | grep -E "platforms;android-3[0-9]|build-tools;3[0-9]" | head -12 | while IFS= read -r l; do echo "::error::SDKLIST $l"; done
+            echo "::error::android-37 platform missing after install; sdk.log follows"
+            echo "::error::SDKLOG $(tail -c 2500 /tmp/sdk.log | tr '\n' '~')"
+            echo "::error::SDKLOG2 $(tail -c 1500 /tmp/sdk2.log 2>/dev/null | tr '\n' '~')"
+            "$MANAGER" --list 2>/dev/null | grep -E "platforms;android-3[4-9]" | head -10 | while IFS= read -r l; do echo "::error::PLATLIST $l"; done
             exit 1
           fi
 
