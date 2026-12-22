@@ -1,7 +1,7 @@
 //! Ledger reconciliation at startup (bug #735) against a real in-memory ledger.
 
-use torrent_db::repo::{self, JournalRow, NewTorrent};
 use torrent_db::Db;
+use torrent_db::repo::{self, JournalRow, NewTorrent};
 use torrent_engine::journal::{pack_bits, reconcile_startup};
 use torrent_engine::ledger_guard::StartupAction;
 
@@ -66,7 +66,10 @@ fn bug_735_ledger_ahead_triggers_verification_and_rewrites_journal() {
 fn matching_state_is_trusted() {
     let have: Vec<bool> = (0..16).map(|i| i < 8).collect();
     let db = setup(&have, false);
-    assert_eq!(reconcile_startup(&db, HASH, &have).unwrap(), StartupAction::Trust);
+    assert_eq!(
+        reconcile_startup(&db, HASH, &have).unwrap(),
+        StartupAction::Trust
+    );
 }
 
 #[test]

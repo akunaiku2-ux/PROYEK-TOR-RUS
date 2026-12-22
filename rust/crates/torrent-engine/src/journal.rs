@@ -64,13 +64,16 @@ pub fn encode_hint(indices: &[usize]) -> Vec<u8> {
 
 /// Decode a hint written by [`encode_hint`]. A trailing partial value is ignored.
 pub fn decode_hint(blob: &[u8]) -> Vec<usize> {
-    blob.chunks_exact(4)
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as usize)
+    blob.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| u32::from_le_bytes(*c) as usize)
         .collect()
 }
 
 fn row_for(db: &Db, hash: &str) -> Result<TorrentRow> {
-    repo::get_torrent_by_hash(db, hash)?.ok_or_else(|| JournalError::UnknownTorrent(hash.to_owned()))
+    repo::get_torrent_by_hash(db, hash)?
+        .ok_or_else(|| JournalError::UnknownTorrent(hash.to_owned()))
 }
 
 fn saturating_i64(v: u64) -> i64 {
