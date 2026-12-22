@@ -79,6 +79,10 @@ async fn stream_reader_returns_the_exact_bytes_of_a_torrent_file() {
     wait_finished(&engine, &hash).await;
 
     let source = engine.open_file_source(&hash, 0).await.expect("source");
+    assert!(
+        engine.is_sequential(&hash).expect("order"),
+        "streaming must request pieces in order"
+    );
     let gate = Arc::new(SeekGate::default());
     let mut reader = StreamReader::new(Arc::new(source), FILE_LEN as u64, gate);
 

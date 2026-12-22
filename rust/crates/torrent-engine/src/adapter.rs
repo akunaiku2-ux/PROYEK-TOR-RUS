@@ -458,6 +458,9 @@ impl Engine {
         file_index: usize,
     ) -> Result<TorrentFileSource<impl AsyncRead + AsyncSeek + Unpin + Send + use<>>> {
         self.wait_until_initialized(hash).await?;
+        // BAB 10.3 warm-up: in-order pieces, with the first and last pieces requested first so
+        // that container headers and MP4/MKV indexes arrive early.
+        self.set_sequential(hash, true)?;
         let handle = self.handle(hash)?;
         let stream = handle
             .stream(file_index)
