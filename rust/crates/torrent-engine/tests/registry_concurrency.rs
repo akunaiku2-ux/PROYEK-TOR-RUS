@@ -36,9 +36,15 @@ fn distinct_hashes_all_register() {
     let mut joins = Vec::new();
     for i in 0..32u64 {
         let reg = Arc::clone(&reg);
-        joins.push(thread::spawn(move || reg.register(&format!("{i:040x}"), i).is_ok()));
+        joins.push(thread::spawn(move || {
+            reg.register(&format!("{i:040x}"), i).is_ok()
+        }));
     }
-    let ok = joins.into_iter().map(|j| j.join().unwrap()).filter(|b| *b).count();
+    let ok = joins
+        .into_iter()
+        .map(|j| j.join().unwrap())
+        .filter(|b| *b)
+        .count();
     assert_eq!(ok, 32);
     assert_eq!(reg.len(), 32);
 }

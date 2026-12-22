@@ -66,7 +66,12 @@ pub struct ShareLimits {
 }
 
 /// Whether a seeding torrent has reached a limit and should be moved to `Completed`.
-pub fn share_limit_reached(limits: ShareLimits, uploaded: u64, downloaded: u64, seeding_secs: i64) -> bool {
+pub fn share_limit_reached(
+    limits: ShareLimits,
+    uploaded: u64,
+    downloaded: u64,
+    seeding_secs: i64,
+) -> bool {
     let ratio_hit = limits
         .ratio
         .is_some_and(|r| downloaded > 0 && (uploaded as f64) / (downloaded as f64) >= r);
@@ -84,9 +89,17 @@ pub struct PeerDiscovery {
 
 pub fn discovery_for(is_private: bool, dht_enabled: bool) -> PeerDiscovery {
     if is_private {
-        PeerDiscovery { dht: false, pex: false, lsd: false }
+        PeerDiscovery {
+            dht: false,
+            pex: false,
+            lsd: false,
+        }
     } else {
-        PeerDiscovery { dht: dht_enabled, pex: true, lsd: true }
+        PeerDiscovery {
+            dht: dht_enabled,
+            pex: true,
+            lsd: true,
+        }
     }
 }
 
@@ -104,9 +117,18 @@ mod tests {
     fn mse_mode_parses_and_maps() {
         assert_eq!(MseMode::parse("enabled"), Ok(MseMode::Enabled));
         assert!(MseMode::parse("on").is_err());
-        assert!(matches!(MseMode::Forced.to_engine(), librqbit::EncryptionPolicy::Require));
-        assert!(matches!(MseMode::Enabled.to_engine(), librqbit::EncryptionPolicy::Prefer));
-        assert!(matches!(MseMode::Disabled.to_engine(), librqbit::EncryptionPolicy::Disabled));
+        assert!(matches!(
+            MseMode::Forced.to_engine(),
+            librqbit::EncryptionPolicy::Require
+        ));
+        assert!(matches!(
+            MseMode::Enabled.to_engine(),
+            librqbit::EncryptionPolicy::Prefer
+        ));
+        assert!(matches!(
+            MseMode::Disabled.to_engine(),
+            librqbit::EncryptionPolicy::Disabled
+        ));
     }
 
     #[test]
@@ -118,12 +140,21 @@ mod tests {
 
     #[test]
     fn share_limits_by_ratio_and_time() {
-        let none = ShareLimits { ratio: None, seed_time_secs: None };
+        let none = ShareLimits {
+            ratio: None,
+            seed_time_secs: None,
+        };
         assert!(!share_limit_reached(none, 10_000, 1, 1_000_000));
-        let ratio = ShareLimits { ratio: Some(1.5), seed_time_secs: None };
+        let ratio = ShareLimits {
+            ratio: Some(1.5),
+            seed_time_secs: None,
+        };
         assert!(!share_limit_reached(ratio, 100, 100, 0));
         assert!(share_limit_reached(ratio, 150, 100, 0));
-        let time = ShareLimits { ratio: None, seed_time_secs: Some(60) };
+        let time = ShareLimits {
+            ratio: None,
+            seed_time_secs: Some(60),
+        };
         assert!(share_limit_reached(time, 0, 0, 60));
     }
 
@@ -131,7 +162,11 @@ mod tests {
     fn private_torrents_disable_all_discovery() {
         assert_eq!(
             discovery_for(true, true),
-            PeerDiscovery { dht: false, pex: false, lsd: false }
+            PeerDiscovery {
+                dht: false,
+                pex: false,
+                lsd: false
+            }
         );
         assert!(discovery_for(false, true).dht);
     }

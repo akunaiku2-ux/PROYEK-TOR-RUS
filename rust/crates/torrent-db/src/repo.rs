@@ -37,7 +37,7 @@ pub struct NewTorrent {
 }
 
 /// A torrent row as read back from the ledger.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TorrentRow {
     pub id: String,
     pub info_hash_hex: String,
@@ -102,7 +102,7 @@ pub fn insert_torrent(db: &Db, t: &NewTorrent) -> Result<()> {
                 t.selected_bytes,
                 t.piece_count,
                 t.piece_length_bytes,
-                t.added_at_ms
+                t.added_at_ms,
             ],
         )?;
         Ok(())
@@ -136,15 +136,23 @@ pub fn set_state(db: &Db, id: &str, state: &str, now_ms: i64) -> Result<()> {
     if !TORRENT_STATES.contains(&state) {
         return Err(DbError::InvalidValue(format!("state {state}")));
     }
-    update_one(db, "UPDATE torrents SET state = ?2, last_active_at_ms = ?3 WHERE id = ?1", params![id, state, now_ms])
+    update_one(
+        db,
+        "UPDATE torrents SET state = ?2, last_active_at_ms = ?3 WHERE id = ?1",
+        params![id, state, now_ms],
+    )
 }
 
 /// Store verified byte totals. Callers must derive these from verified pieces only (CORE-HC-13).
-pub fn set_verified_bytes(db: &Db, id: &str, verified_bytes: i64, uploaded_bytes: i64) -> Result<()> {
+pub fn set_verified_bytes(
+    db: &Db,
+    id: &str,
+    verified_bytes: i64,
+    uploaded_bytes: i64,
+) -> Result<()> {
     update_one(
         db,
         "UPDATE torrents SET verified_bytes = ?2, uploaded_bytes = ?3 WHERE id = ?1",
-        id,
         params![id, verified_bytes, uploaded_bytes],
     )
 }
@@ -154,7 +162,6 @@ pub fn set_needs_recheck(db: &Db, id: &str, needs: bool) -> Result<()> {
     update_one(
         db,
         "UPDATE torrents SET needs_recheck = ?2 WHERE id = ?1",
-        id,
         params![id, i64::from(needs)],
     )
 }
@@ -169,14 +176,17 @@ pub fn set_share_limits(
     update_one(
         db,
         "UPDATE torrents SET share_ratio_limit = ?2, seed_time_limit_secs = ?3 WHERE id = ?1",
-        id,
         params![id, ratio, seed_time_secs],
     )
 }
 
 /// Set the MSE/PE mode (`disabled`, `enabled`, `forced`).
 pub fn set_mse_mode(db: &Db, id: &str, mode: &str) -> Result<()> {
-    update_one(db, "UPDATE torrents SET mse_mode = ?2 WHERE id = ?1", params![id, mode])
+    update_one(
+        db,
+        "UPDATE torrents SET mse_mode = ?2 WHERE id = ?1",
+        params![id, mode],
+    )
 }
 
 /// Delete a torrent. Journal, files, trackers and cache rows go with it (ON DELETE CASCADE).
@@ -184,6 +194,7 @@ pub fn delete_torrent(db: &Db, id: &str) -> Result<()> {
     update_one(db, "DELETE FROM torrents WHERE id = ?1", params![id])
 }
 
+/// Run a statement that must match exactly one row; zero matches is [`DbError::NotFound`].
 fn update_one(db: &Db, sql: &str, p: impl rusqlite::Params) -> Result<()> {
     db.with_conn(|conn| {
         let n = conn.execute(sql, p)?;
@@ -208,11 +219,7 @@ pub struct JournalRow {
 }
 
 /// Write a checkpoint. `dirty_since_flush` is cleared because the write is the flush.
-pub fn upsert_journal(
-    db: &Db,
-    torrent_id: &str,
-    row: &JournalRow,
-) -> Result<()> {
+pub fn upsert_journal(db: &Db, torrent_id: &str, row: &JournalRow) -> Result<()> {
     db.with_conn(|conn| {
         conn.execute(
             "INSERT INTO piece_journal (torrent_id, piece_count, piece_length_bytes, verified_bitmask,
@@ -234,7 +241,7 @@ pub fn upsert_journal(
                 row.last_completed_idx,
                 row.in_flight_hint,
                 i64::from(row.dirty_since_flush),
-                row.last_flushed_at_ms
+                row.last_flushed_at_ms,
             ],
         )?;
         Ok(())
@@ -278,7 +285,10 @@ pub struct TrackerInput {
 pub fn replace_trackers(db: &Db, torrent_id: &str, trackers: &[TrackerInput]) -> Result<()> {
     db.with_conn(|conn| {
         let tx = conn.transaction()?;
-        tx.execute("DELETE FROM torrent_trackers WHERE torrent_id = ?1", params![torrent_id])?;
+        tx.execute(
+            "DELETE FROM torrent_trackers WHERE torrent_id = ?1",
+            params![torrent_id],
+        )?;
         for t in trackers {
             tx.execute(
                 "INSERT INTO torrent_trackers (torrent_id, url, tier, is_custom, is_enabled)
@@ -291,7 +301,7 @@ pub fn replace_trackers(db: &Db, torrent_id: &str, trackers: &[TrackerInput]) ->
     })
 }
 
-/// The trackers of a torrent as `(url, tier, is_custom)`, ordered by tier then URL.
+/// The trackers of a torrent, ordered by tier then URL.
 pub fn list_trackers(db: &Db, torrent_id: &str) -> Result<Vec<TrackerInput>> {
     db.with_conn(|conn| {
         let mut stmt = conn.prepare(
