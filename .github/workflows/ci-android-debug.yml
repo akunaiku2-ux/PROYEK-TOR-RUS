@@ -53,11 +53,22 @@ jobs:
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          ls "$SDK/cmdline-tools" || true
           MANAGER=$(find "$SDK/cmdline-tools" -name sdkmanager | sort | tail -n1)
           echo "sdkmanager: $MANAGER"
           yes | "$MANAGER" --licenses > /dev/null 2>&1 || true
-          "$MANAGER" "platforms;android-37" "build-tools;37.0.0" || "$MANAGER" "platforms;android-37"
+          set +e
+          "$MANAGER" "platforms;android-37" "build-tools;37.0.0" > /tmp/sdk.log 2>&1
+          RC=$?
+          set -e
+          if [ $RC -ne 0 ]; then
+            echo "::error::sdk package install failed (rc=$RC); retry platforms only"
+            "$MANAGER" "platforms;android-37" > /tmp/sdk2.log 2>&1 || echo "::error::platforms;android-37 also failed"
+          fi
+          if [ ! -d "$SDK/platforms/android-37" ]; then
+            echo "::error::android-37 platform missing after install; listing candidates:"
+            "$MANAGER" --list 2>/dev/null | grep -E "platforms;android-3[0-9]|build-tools;3[0-9]" | head -12 | while IFS= read -r l; do echo "::error::SDKLIST $l"; done
+            exit 1
+          fi
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
