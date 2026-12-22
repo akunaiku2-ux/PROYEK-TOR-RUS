@@ -148,7 +148,14 @@ Supersedes the "pending" statements above where they differ.
 - **Not covered by a test.** The engine-level path (add, then fallback fetch) needs a real
   torrent with `url-list` and a loopback web seed. The SSRF guard blocks that in production
   builds, so it is checked only by the parts above and the CI build.
-- **Windows.** `ci-windows.yml` now runs `scripts/prepare-rqbit.sh` (AGENT-UI, main commit
-  `2d8a941`), so the Windows build also has the fallback. This closes the gap that the
-  "Final state" section recorded.
+- **Build flag.** `rust/.cargo/config.toml` sets `ALIRIN_RQBIT_PATCHED=1`, and `build.rs` enables
+  `cfg(rqbit_patched)` only when that flag is set and the patched tree exists. The flag applies only
+  to builds run inside `rust/`, because the flag comes from that directory's Cargo config.
+  Reason: `windows/` has the patched tree on disk after `ci-windows.yml` runs `prepare-rqbit.sh`
+  (AGENT-UI, main commit `2d8a941`). But `windows/Cargo.lock` links the unpatched git librqbit.
+  With the flag alone the Windows build failed to compile the patched path.
+- **Windows status.** The Windows build uses the stub path, with no web seed fallback and an
+  explicit error if it is called. That is the same state as before handoff #10. It is a known gap.
+  To close it, AGENT-UI must add the same `[patch]` to `windows/Cargo.toml` and update
+  `windows/Cargo.lock`. Core then drops the flag. The request is posted on handoff issue #10.
 
