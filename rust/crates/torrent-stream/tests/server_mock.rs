@@ -102,7 +102,10 @@ async fn piece_backed_grant_serves_full_and_ranged_bytes() {
 
     let (head, body) = raw(server.local_addr(), &get(&target, None)).await;
     assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
-    assert_eq!(header(&head, "Content-Type").as_deref(), Some("video/x-matroska"));
+    assert_eq!(
+        header(&head, "Content-Type").as_deref(),
+        Some("video/x-matroska")
+    );
     assert_eq!(body, data);
 
     let req = get(&target, Some("bytes=1000-1999"));
@@ -134,18 +137,14 @@ async fn keep_alive_serves_two_requests_on_one_connection() {
         .await
         .expect("connect");
     // HTTP/1.1 defaults to keep-alive, so no Connection header is sent.
-    let first = format!(
-        "GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: bytes=0-9\r\n\r\n"
-    );
+    let first = format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: bytes=0-9\r\n\r\n");
     socket.write_all(first.as_bytes()).await.expect("write 1");
     let (head, body) = read_one_response(&mut socket).await;
     assert!(head.starts_with("HTTP/1.1 206"), "{head}");
     assert_eq!(header(&head, "Connection").as_deref(), Some("keep-alive"));
     assert_eq!(body, data[..10]);
 
-    let second = format!(
-        "GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
-    );
+    let second = format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
     socket.write_all(second.as_bytes()).await.expect("write 2");
     let (head, body) = read_one_response(&mut socket).await;
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
