@@ -42,14 +42,8 @@ pub fn read_layout(handle: &ManagedTorrent) -> Result<Layout, String> {
         .with_metadata(|m| {
             let info = m.info.info();
             let raw: &[u8] = info.pieces.as_ref();
-            let hashes = raw
-                .chunks_exact(20)
-                .map(|c| {
-                    let mut a = [0u8; 20];
-                    a.copy_from_slice(c);
-                    a
-                })
-                .collect();
+            let (chunks, _rest) = raw.as_chunks::<20>();
+            let hashes = chunks.to_vec();
             let mut files = Vec::with_capacity(m.file_infos.len());
             let mut bounds = Vec::with_capacity(m.file_infos.len());
             for fi in &m.file_infos {
