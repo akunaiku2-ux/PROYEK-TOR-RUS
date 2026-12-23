@@ -36,7 +36,10 @@ async fn wait_finished(engine: &Engine, hash: &str) -> Progress {
         if p.finished {
             return p;
         }
-        assert!(start.elapsed() < Duration::from_secs(60), "timed out: {p:?}");
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "timed out: {p:?}"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
@@ -46,8 +49,7 @@ async fn get_body(url: &str) -> (u16, Vec<u8>) {
     let rest = url.strip_prefix("http://").expect("http url");
     let (authority, path) = rest.split_once('/').expect("path");
     let mut socket = TcpStream::connect(authority).await.expect("connect");
-    let request =
-        format!("GET /{path} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n\r\n");
+    let request = format!("GET /{path} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n\r\n");
     socket.write_all(request.as_bytes()).await.expect("write");
     let mut raw = Vec::new();
     tokio::time::timeout(Duration::from_secs(60), socket.read_to_end(&mut raw))
