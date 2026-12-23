@@ -81,10 +81,6 @@ fn valid_sha256(raw: &str) -> bool {
     raw.len() == 64 && raw.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn to_i64(value: u64) -> Result<i64, TorrentCoreError> {
-    i64::try_from(value).map_err(|_| TorrentCoreError::Internal)
-}
-
 fn to_u64(value: i64) -> Result<u64, TorrentCoreError> {
     u64::try_from(value).map_err(|_| TorrentCoreError::Internal)
 }

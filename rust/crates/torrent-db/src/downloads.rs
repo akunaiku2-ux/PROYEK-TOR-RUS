@@ -145,7 +145,14 @@ pub fn set_state(
             "UPDATE http_downloads SET state = ?2, error_message = ?3, downloaded_bytes = ?4,
                 completed_at_ms = ?5, updated_at_ms = ?6
              WHERE id = ?1",
-            params![id, state, error_message, downloaded_bytes, completed, now_ms],
+            params![
+                id,
+                state,
+                error_message,
+                downloaded_bytes,
+                completed,
+                now_ms
+            ],
         )?;
         Ok(n > 0)
     })
@@ -208,7 +215,10 @@ pub fn set_probe(db: &Db, id: &str, probe: &ProbeFields<'_>, now_ms: i64) -> Res
 pub fn replace_segments(db: &Db, id: &str, segments: &[SegmentRow]) -> Result<()> {
     db.with_conn(|conn| {
         let tx = conn.transaction()?;
-        tx.execute("DELETE FROM http_segments WHERE download_id = ?1", params![id])?;
+        tx.execute(
+            "DELETE FROM http_segments WHERE download_id = ?1",
+            params![id],
+        )?;
         for s in segments {
             tx.execute(
                 "INSERT INTO http_segments (download_id, segment_index, range_start, range_end,
@@ -254,7 +264,10 @@ pub fn list_segments(db: &Db, id: &str) -> Result<Vec<SegmentRow>> {
 pub fn delete_download(db: &Db, id: &str) -> Result<bool> {
     db.with_conn(|conn| {
         let tx = conn.transaction()?;
-        tx.execute("DELETE FROM http_segments WHERE download_id = ?1", params![id])?;
+        tx.execute(
+            "DELETE FROM http_segments WHERE download_id = ?1",
+            params![id],
+        )?;
         let n = tx.execute("DELETE FROM http_downloads WHERE id = ?1", params![id])?;
         tx.commit()?;
         Ok(n > 0)
