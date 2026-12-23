@@ -6,6 +6,7 @@
 //! * Refuses to run on SQLite older than 3.54.1 (RUSTSEC-2026-0459).
 
 pub mod catalog;
+pub mod downloads;
 mod migrate;
 pub mod repo;
 pub mod rss;
