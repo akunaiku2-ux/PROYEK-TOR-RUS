@@ -73,8 +73,8 @@ Windows  UI (100% Pure Rust)  →  kontrak engine `torrent-core` (path) — live
 
 Fallback rilis Android: tanpa secrets keystore, pipeline menghasilkan `app-debug.apk` (debug-signed)
 sebagai isi artifact; **untuk APK rilis `v1.0.0` yang ditandatangani, pemilik repo perlu menambah
-secrets `ANDROID_KEYSTORE_BASE64` + `ANDROID_KEYSTORE_PASSWORD` + `ANDROID_KEY_ALIAS` +
-`ANDROID_KEY_PASSWORD`** sebelum tag dibuat (jalur signed otomatis dipilih pipeline).
+secrets `ANDROID_KEYSTORE_BASE64` + `KEYSTORE_PASSWORD` + `KEY_ALIAS` +
+`KEY_PASSWORD`** sebelum tag dibuat (jalur signed otomatis dipilih pipeline).
 
 ## 6. Hal yang tersisa (koordinasi)
 
