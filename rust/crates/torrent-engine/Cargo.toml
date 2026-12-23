@@ -19,10 +19,19 @@ torrent-webseed = { path = "../torrent-webseed", version = "0.1.0" }
 url = "2"
 tokio = { version = "1", features = ["io-util", "macros", "sync", "time"] }
 
+[features]
+# Test-only (M2 item 5): the web seed fallback uses the loopback fetch and shorter timers, so the
+# engine-level test can reach a mock server in 127.0.0.1. Production builds never enable it; only
+# the self dev-dependency below does, and only for the test targets of this crate.
+loopback-test = ["torrent-webseed/loopback-test"]
+
 [dev-dependencies]
+# Self-dependency that turns the test feature on for the integration tests only.
+torrent-engine = { path = ".", features = ["loopback-test"] }
 # Loopback swarm test (BAB 16): ledger reopen and byte-exact SHA-256 comparison.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "io-util"] }
 sha2 = "0.10"
+sha1 = "0.10"
 
 [lints.rust]
 unsafe_code = "forbid"

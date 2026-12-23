@@ -21,15 +21,24 @@ use torrent_db::repo::{self, WebSeedStatusRow};
 use torrent_http::Proxy;
 use torrent_webseed::cooldown::Health;
 use torrent_webseed::sources::piece_spans;
-use torrent_webseed::{Layout, PieceJob, TorrentFile, fetch_piece};
+use torrent_webseed::{Layout, PieceJob, TorrentFile};
 use url::Url;
 
-/// A wanted piece missing this long is considered stalled.
+/// A wanted piece missing this long is considered stalled. Shortened under the test feature.
+#[cfg(not(feature = "loopback-test"))]
 pub const STALL_SECS: u64 = 60;
+#[cfg(feature = "loopback-test")]
+pub const STALL_SECS: u64 = 3;
 /// How often the fetcher looks at the piece map.
+#[cfg(not(feature = "loopback-test"))]
 pub const POLL_SECS: u64 = 10;
+#[cfg(feature = "loopback-test")]
+pub const POLL_SECS: u64 = 1;
 /// Pause after a failed fetch before the next attempt.
+#[cfg(not(feature = "loopback-test"))]
 pub const RETRY_SECS: u64 = 30;
+#[cfg(feature = "loopback-test")]
+pub const RETRY_SECS: u64 = 3;
 
 /// Where web seed health is recorded: the ledger and the torrent's row id. `None` keeps the
 /// health in memory only, for example when no ledger is attached.
@@ -172,7 +181,16 @@ async fn fetch_and_store(
             expected_sha1: expected,
             proxy: src.proxy.clone(),
         };
-        match fetch_piece(&job).await {
+        // Under the test feature the loopback variant is used, so mock servers can be reached.
+        // Production builds never enable the feature (see Cargo.toml).
+        #[cfg(not(feature = "loopback-test"))]
+        let fetched = torrent_webseed::fetch_piece(&job).await;
+        #[cfg(feature = "loopback-test")]
+        let fetched = {
+            let addrs = base.socket_addrs(|| None).unwrap_or_default();
+            torrent_webseed::fetch_piece_loopback(&job, addrs).await
+        };
+        match fetched {
             Ok(bytes) => {
                 health[i].record_success();
                 record(src.sink, base, &health[i], None, bytes.len() as u64);
