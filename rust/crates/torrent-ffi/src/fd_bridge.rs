@@ -24,7 +24,9 @@ pub fn read_torrent_bytes_from_fd(fd: i32, max_bytes: usize) -> Result<Vec<u8>, 
     // it, and it is closed exactly once, when `file` is dropped.
     let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
     let mut buf = Vec::new();
-    let limit = u64::try_from(max_bytes).unwrap_or(u64::MAX).saturating_add(1);
+    let limit = u64::try_from(max_bytes)
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
     file.by_ref()
         .take(limit)
         .read_to_end(&mut buf)
@@ -49,11 +51,8 @@ mod tests {
 
     /// A descriptor for a file holding `bytes`. The path is removed; the open descriptor stays.
     fn fd_with(bytes: &[u8]) -> i32 {
-        let path = std::env::temp_dir().join(format!(
-            "alirin-fd-{}-{}",
-            std::process::id(),
-            bytes.len()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("alirin-fd-{}-{}", std::process::id(), bytes.len()));
         let mut file = std::fs::File::create(&path).unwrap();
         file.write_all(bytes).unwrap();
         drop(file);

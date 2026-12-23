@@ -184,7 +184,9 @@ impl TorrentEngine {
         }
         for hash in to_start {
             // A torrent that cannot start does not fail the poll. The item stays recorded.
-            let _ = self.add_magnet(&format!("magnet:?xt=urn:btih:{hash}")).await;
+            let _ = self
+                .add_magnet(&format!("magnet:?xt=urn:btih:{hash}"))
+                .await;
         }
         rss::record_poll(
             &self.db,

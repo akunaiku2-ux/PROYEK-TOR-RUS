@@ -539,8 +539,7 @@ impl TorrentEngine {
     /// here, whatever the result. Files over 10 MiB are refused.
     pub fn add_torrent_from_fd(&self, fd: i32) -> Result<String, FfiError> {
         guard(|| {
-            let bytes =
-                fd_bridge::read_torrent_bytes_from_fd(fd, fd_bridge::MAX_TORRENT_FD_BYTES)?;
+            let bytes = fd_bridge::read_torrent_bytes_from_fd(fd, fd_bridge::MAX_TORRENT_FD_BYTES)?;
             Ok(self.runtime.block_on(self.inner.add_torrent_bytes(bytes))?)
         })
     }
@@ -553,7 +552,9 @@ impl TorrentEngine {
     /// Grants a loopback playback URL for one file of a torrent. Pieces are requested in order.
     pub fn open_stream(&self, id: String, file_index: u32) -> Result<StreamRecord, FfiError> {
         guard(|| {
-            let session = self.runtime.block_on(self.inner.open_stream(&id, file_index))?;
+            let session = self
+                .runtime
+                .block_on(self.inner.open_stream(&id, file_index))?;
             Ok(StreamRecord {
                 session_id: session.session_id,
                 stream_url: session.stream_url,
