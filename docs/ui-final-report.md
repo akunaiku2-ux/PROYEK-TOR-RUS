@@ -71,10 +71,13 @@ Android  UI (Compose, src/main)  →  TorrentGateway (interface)
 Windows  UI (100% Pure Rust)  →  kontrak engine `torrent-core` (path) — live wiring pada M4 penuh
 ```
 
-Fallback rilis Android: tanpa secrets keystore, pipeline menghasilkan `app-debug.apk` (debug-signed)
-sebagai isi artifact; **untuk APK rilis `v1.0.0` yang ditandatangani, pemilik repo perlu menambah
-secrets `ANDROID_KEYSTORE_BASE64` + `KEYSTORE_PASSWORD` + `KEY_ALIAS` +
-`KEY_PASSWORD`** sebelum tag dibuat (jalur signed otomatis dipilih pipeline).
+Signing rilis Android: **AKTIF & terverifikasi** — secrets `ANDROID_KEYSTORE_BASE64`,
+`KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` terpasang (keystore PKCS12 RSA-2048, alias
+`alirin`, 10.000 hari). Run `51287823037` membuktikan jalur `signed-release` via marker artifact
+`signing-status-signed-release` (APK `app-release.apk`, 3.869.759 B). Cadangan pemulihan ada pada
+pemilik repo (`alirin-backup.txt`). Setiap build kini menerbitkan marker artifact
+`signing-status-<status>` sebagai bukti signing yang dapat diverifikasi; pipeline tetap punya
+fallback `app-debug.apk` bila secrets dihapus.
 
 ## 6. Hal yang tersisa (koordinasi)
 
