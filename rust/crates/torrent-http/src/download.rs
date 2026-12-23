@@ -189,7 +189,15 @@ pub async fn download_resumable(
         }
     };
     let table = Arc::new(Mutex::new(table));
-    segmented(&url, Arc::clone(&table), opts.connections, ctx, pause, &part).await?;
+    segmented(
+        &url,
+        Arc::clone(&table),
+        opts.connections,
+        ctx,
+        pause,
+        &part,
+    )
+    .await?;
     if !lock(&table).all_done() {
         if pause.load(Ordering::Relaxed) {
             let segments = lock(&table).snapshot();
