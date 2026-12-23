@@ -1,0 +1,97 @@
+# Laporan Akhir — AGENT-UI (M0–M7)
+
+> Status: **draf final** — diisi ulang tautan rilis pada M7 (`v1.0.0`). Disusun dari bukti CI di
+> `akunaiku2-ux/PROYEK-TOR-RUS`. Prinsip acuan: `docs/prompts/PROMPT-AGENT-UI.md` (verbatim).
+
+## 1. Ringkasan eksekutif
+
+Aplikasi Torrent (Alirin — `id.alirin.torrent`) dibangun oleh AGENT-UI pada dua jalur platform:
+
+- **Android** — Kotlin + Jetpack Compose, Material 3 Expressive **1.5.0**, hibrida ke engine Rust
+  (`torrent-ffi` + UniFFI), **`arm64-v8a` only**, ELF 16 KB, loopback-only network security config.
+- **Windows** — **100% Pure Rust portable** (`iced`-class GUI per ADR-0100), tanpa dependensi web
+  stack/WebView, konsumsi `torrent-core` via path.
+
+Seluruh build/test dijalankan **100% di GitHub Actions** (UI-HC-01, nol kompilasi lokal), commit
+tanpa trailer AI (UI-HC-15), dan batas kepemilikan file dijaga ketat terhadap AGENT-CORE
+(`AGENTS-UI.md`).
+
+## 2. Milestone (M0–M7)
+
+| Milestone | Isi | Status | Bukti |
+|---|---|---|---|
+| M0 | Skill riset, research 5 repo, prompt verbatim, setup repo | ✅ | PR #6 (`aa09bde`) |
+| M1–M2 | App Android penuh: 11 grup UI, player/media3, service, i18n 252 key EN/ID, gateway seam | ✅ | PR #9 (`9aac9f1`) |
+| M3 | Aplikasi Windows 100% Pure Rust penuh (state/format/i18n/preview + 61 test) | ✅ | PR #8 (`aa09bde`) |
+| M6 | Visual polish + anti-slop audit + aksesibilitas + parity i18n | ✅ | PR #11 (`ebb9d9f`) |
+| CI-green loop | 9 perbaikan iteratif (UniFFI scaffolding, `-C strip=none`, Gradle 9.6.0, lint config, gate diagnostics) | ✅ | PR #12 (`9ccc64f`) |
+| M4 (parsial) | `coreVersion()` live ke FFI di gateway release + smoke `compileReleaseKotlin` | ✅ | PR #13 (`f8ed03f`) |
+| M5 | Tag `ui-android-ready-v1.0.0` + `ui-windows-ready-v1.0.0` | ✅ | tag @ `f8ed03f` |
+| M7 (prep) | `workflow_call` pada dua CI + jalur `release.yml` teruji komponennya | ✅ | PR #14 (`f081c01`) |
+| Handoff #10 | Semua permintaan AGENT-CORE: prepare-rqbit (windows+android CI), tabel patch windows 11-crate, lock oleh `github-actions[bot]` | ✅ | PR #15 (`bec3afc`) |
+| M4 (penuh) | Zero mock di jalur produksi, TLS init hook (UI-HC-13), surface gateway penuh, `torrent-core` live Windows | ⏳ menunggu tag `core-ready-v1.0.0` | — |
+| M7 (eksekusi) | Tag `v1.0.0`, pantau GitHub Release (APK + ZIP + `SHA256SUMS.txt`), Status Board, laporan ini | ⏳ koordinasi AGENT-CORE | — |
+
+## 3. Bukti CI (Run ID)
+
+| Pipeline | Run | Hasil |
+|---|---|---|
+| `build-android-arm64` hijau pertama (bindgen OK, gates lengkap) | `51123972739` | ✅ artifact `android-arm64-apk` (26.844.872 B) |
+| `build-android-arm64` M4 (smoke `:app:compileReleaseKotlin`) | `51261207866` | ✅ |
+| `ci-android-debug` (test 10 file VM, lint, assembleDebug) | `51261207712` / `51123972872` | ✅ |
+| `build-windows-portable` + 61 test + gate | `51267231504` | ✅ (patched rqbit ter-kompilasi) |
+| `ci-windows-debug` (report coverage) | `51267231492` | ✅ |
+| `ci-rust` (fmt/clippy/test/lockfile/cargo-deny) + `ci-ffi-check` | `51270875063` / `51270875035` | ✅ (main pasca-merge) |
+
+Kunci teknis yang ditemukan & diperbaiki:
+1. `strip = "symbols"` pada profil release **menghapus SHT_SYMTAB** → metadata UniFFI hilang;
+   penanganan: RUSTFLAGS `-C strip=none` di CI (file `.so` tetap untuk APK).
+2. AGP 9.5.3 menolak Gradle 9.2.0 → wrapper **9.6.0**.
+3. `uniffi-bindgen generate --library` butuh file `.so` bersimbol (lihat 1).
+4. Gate diagnostik Gradle (GLW/GFL/GL!/LT!/RC!) + `lint.xml` untuk binding hasil generate.
+
+## 4. Pemenuhan syarat penerimaan
+
+- ✅ appId `id.alirin.torrent`, brand Alirin, M3E 1.5.0, arm64-v8a-only, ELF 16 KB,
+  `useLegacyPackaging=false`, cleartext loopback-only (UI-HC-07).
+- ✅ 11 grup UI + M3E Quickstart pattern; 100% parity EN↔ID (252 key) di Android & Windows.
+- ✅ Windows 100% Pure Rust (tanpa `.kt/.js/.html`, Electron/Tauri/WebView2 — dicegah CI lint).
+- ✅ Test §12.1 (10 file, VM + fake gateway) & §12.2 (61 test Windows, 0 unwrap panik).
+- ✅ Gate §13.1/§13.2/§13.4 (dokumentasi `docs/design-checklist.md`).
+- ⏳ §13.3 — konsumsi engine sesungguhnya (M4 penuh) — menunggu `core-ready-v1.0.0`.
+- ✅ UI-HC-01…15 (ringkasan di `AGENTS-UI.md`; UI-HC-13 = TLS init hook pada M4 penuh).
+
+## 5. Arsitektur integrasi (ringkas)
+
+```
+Android  UI (Compose, src/main)  →  TorrentGateway (interface)
+        ├─ src/debug  PreviewTorrentGateway (simulasi; flag system-property; TIDAK ada di release)
+        └─ src/release UniFFITorrentGateway → uniffi.torrent_ffi (Kotlin binding hasil uniffi-bindgen)
+                                                 └─ libtorrent_ffi.so (arm64-v8a, 16 KB) → rust/crates/torrent-ffi → torrent-core
+Windows  UI (100% Pure Rust)  →  kontrak engine `torrent-core` (path) — live wiring pada M4 penuh
+```
+
+Fallback rilis Android: tanpa secrets keystore, pipeline menghasilkan `app-debug.apk` (debug-signed)
+sebagai isi artifact; **untuk APK rilis `v1.0.0` yang ditandatangani, pemilik repo perlu menambah
+secrets `ANDROID_KEYSTORE_BASE64` + `KEYSTORE_PASSWORD` + `KEY_ALIAS` +
+`KEY_PASSWORD`** sebelum tag dibuat (jalur signed otomatis dipilih pipeline).
+
+## 6. Hal yang tersisa (koordinasi)
+
+1. **M4 penuh** — eksekusi otomatis saat AGENT-CORE menerbitkan tag `core-ready-v1.0.0`:
+   TLS init hook (UI-HC-13) tepat sebelum request HTTPS pertama, surface gateway penuh,
+   nonaktifkan preview, `torrent-core` live di Windows (buka `handoff:ui-to-core` bila ada
+   selisih API — jangan sentuh `rust/**`).
+2. **M7** — tag `v1.0.0` (koordinasi via Status Board issue #2): `release.yml` akan menjalankan
+   kedua CI via `workflow_call`, merakit `android-arm64-apk` + `app-windows-x64-portable.zip` +
+   `SHA256SUMS.txt`, lalu menerbitkan GitHub Release (dipantau + diverifikasi).
+3. Perbarui Status Board setelah rilis; laporan ini disahkan final.
+
+## 7. Etika & kepatuhan
+
+- Clean-room (UI-HC-06): 5 repo referensi GPL-3.0 hanya untuk ritme UX; nol kode disalin
+  (`NOTICE-UI.md`).
+- Nol mock di jalur produksi (UI-HC-09), nol `todo!()` panik di release (UI-HC-14), nol
+  iklan/telemetri (UI-HC-08), lisensi GUI permisif (UI-HC-11).
+- Commit `<type>(<scope>): [UI]` tanpa trailer AI (UI-HC-15); auto-commit bot =
+  `github-actions[bot]`.
