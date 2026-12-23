@@ -1,8 +1,8 @@
 # AGENTS-UI.md — AGENT-UI working agreement
 
-Identity: `AGENT-UI`. Commit tag `[UI]`, branch prefix `ui/` (this Arena session uses
-`arena/b5930101-proyek-tor-rus`), PR prefix `[AGENT-UI]`, label `agent:ui`. The full
-specification is `docs/prompts/PROMPT-AGENT-UI.md` (verbatim, never edited by CORE).
+Identity: `AGENT-UI`. Commit tag `[UI]`, PR title prefix `[AGENT-UI]`, label `agent:ui`.
+Arena session branches are named `arena/<session>-proyek-tor-rus` (session-specific). The
+full specification is `docs/prompts/PROMPT-AGENT-UI.md` (verbatim, never edited by CORE).
 
 ## Owned paths (exclusive write)
 - `docs/prompts/PROMPT-AGENT-UI.md` (verbatim master prompt)
@@ -11,7 +11,10 @@ specification is `docs/prompts/PROMPT-AGENT-UI.md` (verbatim, never edited by CO
 - `windows/**` (entire Windows 100% Pure-Rust portable app, standalone Cargo workspace)
 - `docs/ui-inventory.md`, `docs/design-system.md`
 - `docs/adr/0100-*.md` … `docs/adr/0199-*.md` (UI decision records)
-- `.github/workflows/ci-android-arm64.yml`, `.github/workflows/ci-windows.yml`, `.github/workflows/release.yml`
+- `.github/workflows/ci-android-arm64.yml`, `.github/workflows/ci-android-debug.yml`,
+  `.github/workflows/ci-windows.yml`, `.github/workflows/ci-windows-debug.yml`,
+  `.github/workflows/ci-windows-polish.yml`, `.github/workflows/release.yml`,
+  `.github/scripts/fetch_android_platform.py`
 
 ## Never touch (AGENT-CORE territory)
 - `rust/**` (engine, `torrent-core`, `torrent-ffi`, `Cargo.lock` of the `rust/` workspace)
@@ -38,8 +41,9 @@ If I need a new engine API, field, or a bug fixed in `rust/`, I open an Issue la
 7. **No global cleartext HTTP** (UI-HC-07): `network_security_config.xml` allows cleartext only
    to `127.0.0.1`/`localhost`.
 8. **No ads / telemetry / pre-loaded piracy** (UI-HC-08).
-9. **No mock in the final `v1.0.0` release** (UI-HC-09): `PreviewTorrentGateway` is gated behind
-   `BuildConfig.FFI_READY` and removed from the production path at M4.
+9. **No mock in the final `v1.0.0` release** (UI-HC-09): `PreviewTorrentGateway` lives ONLY in the
+   debug source set (debug twin under `src/debug/`, behind a system-property flag; main/release
+   wire `UniFFITorrentGateway` exclusively) and is fully removed from the production path at M4.
 10. **No AI slop** (UI-HC-10): no neon gradients, no heavy blur, no emoji-as-icons, no raw jargon.
 11. **Permissive GUI license for Windows** (UI-HC-11): `iced` (MIT) / `gpui` (Apache-2.0) / `egui`.
 12. **100% i18n parity EN↔ID** (UI-HC-12): `strings.xml` parity + `windows/src/state/i18n.rs`.
