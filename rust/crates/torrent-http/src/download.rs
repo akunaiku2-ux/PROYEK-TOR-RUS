@@ -2,6 +2,7 @@
 
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use sha2::{Digest, Sha256};
@@ -13,7 +14,7 @@ use crate::disposition::choose_file_name;
 use crate::error::HttpError;
 use crate::finalize::finalize;
 use crate::retry::{MAX_RETRIES, delay, is_retryable_status, retry_after};
-use crate::segment::{MAX_CONNECTIONS, Table, plan};
+use crate::segment::{MAX_CONNECTIONS, Saved, Table, is_consistent, plan};
 use crate::transport::Net;
 
 /// Files at least this large use segmented download when the server allows ranges.
@@ -89,36 +90,125 @@ pub async fn probe_with(url: &Url, net: &Net) -> Result<Probe, HttpError> {
     })
 }
 
-/// Download `raw_url` into `dest_dir` and return the final path.
+/// Shared pause flag of one download. Set it to stop the workers at the next chunk boundary.
+pub type PauseFlag = Arc<AtomicBool>;
+
+/// What an earlier paused download left behind. Pass it back to continue (BAB 9.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resume {
+    /// Size of the file when the download started.
+    pub total: u64,
+    /// Strong ETag seen at the start. A different ETag now means the file changed on the server.
+    pub etag: Option<String>,
+    /// Slots from [`Outcome::Paused`].
+    pub segments: Vec<Saved>,
+}
+
+/// How a call to [`download_resumable`] ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// The file is complete and has its final name.
+    Finished(PathBuf),
+    /// Paused. `part` holds the bytes so far. Keep `probe` and `segments` to resume later.
+    Paused {
+        probe: Probe,
+        part: PathBuf,
+        segments: Vec<Saved>,
+    },
+}
+
+/// Download `raw_url` into `dest_dir` and return the final path. Not resumable: use
+/// [`download_resumable`] to pause.
 pub async fn download(
     raw_url: &str,
     dest_dir: &Path,
     opts: &Options,
 ) -> Result<PathBuf, HttpError> {
+    let never: PauseFlag = Arc::new(AtomicBool::new(false));
+    match download_resumable(raw_url, dest_dir, opts, None, &never).await? {
+        Outcome::Finished(path) => Ok(path),
+        Outcome::Paused { .. } => Err(HttpError::Incomplete),
+    }
+}
+
+/// Download with pause and resume (BAB 9.3). Only a segmented download can pause. A small file,
+/// or one whose server has no range support, runs in one request and ignores `pause`.
+/// `resume` continues a paused download. It is refused with `SourceChanged` when the size or the
+/// ETag no longer match. Without a strong ETag the server can change the file unnoticed.
+pub async fn download_resumable(
+    raw_url: &str,
+    dest_dir: &Path,
+    opts: &Options,
+    resume: Option<&Resume>,
+    pause: &PauseFlag,
+) -> Result<Outcome, HttpError> {
     let url = parse_http_url(raw_url)?;
     let info = probe_with(&url, &opts.net).await?;
     tokio::fs::create_dir_all(dest_dir).await?;
-    if let Some(total) = info.total {
-        crate::disk::ensure_space(dest_dir, total)?;
-    }
     let part = dest_dir.join(format!("{}.part", info.file_name));
     let ctx = Arc::new(Ctx {
         net: opts.net.clone(),
         validator: strong_etag(info.etag.as_deref()),
     });
-    match info.total {
-        Some(total) if info.accept_ranges && total >= SEGMENT_THRESHOLD => {
-            segmented(&url, &part, total, opts.connections, ctx).await?;
+    let total = match info.total {
+        Some(total) if info.accept_ranges && total >= SEGMENT_THRESHOLD => total,
+        _ => {
+            if resume.is_some() {
+                return Err(HttpError::SourceChanged);
+            }
+            if let Some(total) = info.total {
+                crate::disk::ensure_space(dest_dir, total)?;
+            }
+            single(&url, &part, &ctx).await?;
+            let path = finalize(
+                &part,
+                dest_dir,
+                &info.file_name,
+                opts.expected_sha256.as_deref(),
+            )
+            .await?;
+            return Ok(Outcome::Finished(path));
         }
-        _ => single(&url, &part, &ctx).await?,
+    };
+    let table = match resume {
+        Some(r) => {
+            if r.total != total || (r.etag.is_some() && r.etag != info.etag) {
+                return Err(HttpError::SourceChanged);
+            }
+            if !is_consistent(&r.segments, total) {
+                return Err(HttpError::Incomplete);
+            }
+            Table::restore(&r.segments)
+        }
+        None => {
+            crate::disk::ensure_space(dest_dir, total)?;
+            let file = tokio::fs::File::create(&part).await?;
+            file.set_len(total).await?;
+            drop(file);
+            Table::new(&plan(total, opts.connections))
+        }
+    };
+    let table = Arc::new(Mutex::new(table));
+    segmented(&url, Arc::clone(&table), opts.connections, ctx, pause, &part).await?;
+    if !lock(&table).all_done() {
+        if pause.load(Ordering::Relaxed) {
+            let segments = lock(&table).snapshot();
+            return Ok(Outcome::Paused {
+                probe: info,
+                part,
+                segments,
+            });
+        }
+        return Err(HttpError::Incomplete);
     }
-    finalize(
+    let path = finalize(
         &part,
         dest_dir,
         &info.file_name,
         opts.expected_sha256.as_deref(),
     )
-    .await
+    .await?;
+    Ok(Outcome::Finished(path))
 }
 
 /// Fetch the inclusive byte range `start..=end` with retries. Used by web seeds (BAB 8.4).
@@ -148,18 +238,16 @@ async fn single(url: &Url, part: &Path, ctx: &Ctx) -> Result<(), HttpError> {
     Ok(())
 }
 
+/// Runs the workers over `table`. Returns when they all stop, which happens when the table is
+/// done or when `pause` is set. The caller checks `all_done`.
 async fn segmented(
     url: &Url,
-    part: &Path,
-    total: u64,
+    table: Arc<Mutex<Table>>,
     connections: usize,
     ctx: Arc<Ctx>,
+    pause: &PauseFlag,
+    part: &Path,
 ) -> Result<(), HttpError> {
-    let file = tokio::fs::File::create(part).await?;
-    file.set_len(total).await?;
-    drop(file);
-
-    let table = Arc::new(Mutex::new(Table::new(&plan(total, connections))));
     let url = Arc::new(url.clone());
     let workers = connections.clamp(1, MAX_CONNECTIONS);
     let mut handles = Vec::with_capacity(workers);
@@ -169,6 +257,7 @@ async fn segmented(
             Arc::clone(&url),
             part.to_path_buf(),
             Arc::clone(&ctx),
+            Arc::clone(pause),
         )));
     }
     let mut first_error = None;
@@ -181,13 +270,10 @@ async fn segmented(
             first_error.get_or_insert(e);
         }
     }
-    if let Some(e) = first_error {
-        return Err(e);
+    match first_error {
+        Some(e) => Err(e),
+        None => Ok(()),
     }
-    if !lock(&table).all_done() {
-        return Err(HttpError::Incomplete);
-    }
-    Ok(())
 }
 
 async fn worker(
@@ -195,16 +281,27 @@ async fn worker(
     url: Arc<Url>,
     part: PathBuf,
     ctx: Arc<Ctx>,
+    pause: PauseFlag,
 ) -> Result<(), HttpError> {
     let mut file = tokio::fs::OpenOptions::new()
         .write(true)
         .open(&part)
         .await?;
     loop {
+        if pause.load(Ordering::Relaxed) {
+            file.sync_data().await?;
+            return Ok(());
+        }
         let Some(slot) = lock(&table).claim() else {
             return Ok(());
         };
+        let mut paused = false;
         loop {
+            // Checked before each chunk, so a pause waits for at most one chunk request.
+            if pause.load(Ordering::Relaxed) {
+                paused = true;
+                break;
+            }
             let (next, end) = lock(&table).span(slot);
             if next > end {
                 break;
@@ -217,6 +314,11 @@ async fn worker(
             file.seek(SeekFrom::Start(next)).await?;
             file.write_all(&resp.body).await?;
             lock(&table).advance(slot, chunk_end + 1);
+        }
+        if paused {
+            // The bytes must be on disk before the saved offsets claim them.
+            file.sync_data().await?;
+            return Ok(());
         }
         lock(&table).finish(slot);
     }

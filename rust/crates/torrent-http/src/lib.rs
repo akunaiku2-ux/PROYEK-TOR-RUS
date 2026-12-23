@@ -17,6 +17,10 @@ pub mod retry;
 pub mod segment;
 pub mod transport;
 
-pub use download::{Options, Probe, download, fetch_range, probe, probe_with};
+pub use download::{
+    Options, Outcome, PauseFlag, Probe, Resume, download, download_resumable, fetch_range, probe,
+    probe_with,
+};
+pub use segment::Saved;
 pub use error::HttpError;
 pub use transport::{Auth, Net, Proxy};

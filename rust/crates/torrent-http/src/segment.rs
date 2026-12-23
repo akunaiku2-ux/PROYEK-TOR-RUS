@@ -38,6 +38,35 @@ pub fn plan(total: u64, connections: usize) -> Vec<Segment> {
     out
 }
 
+/// One slot as kept for pause and resume. `next` is the first byte still to fetch. `next > end`
+/// means the slot is finished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Saved {
+    pub start: u64,
+    pub end: u64,
+    pub next: u64,
+}
+
+/// Whether saved slots cover `[0, total)` exactly once, and each `next` lies inside its slot.
+pub fn is_consistent(saved: &[Saved], total: u64) -> bool {
+    if total == 0 || saved.is_empty() {
+        return false;
+    }
+    let mut sorted = saved.to_vec();
+    sorted.sort_by_key(|s| s.start);
+    let mut expect = 0u64;
+    for s in &sorted {
+        if s.start != expect || s.end < s.start || s.next < s.start {
+            return false;
+        }
+        if s.next > s.end.saturating_add(1) {
+            return false;
+        }
+        expect = s.end.saturating_add(1);
+    }
+    expect == total
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     Unclaimed,
@@ -137,6 +166,38 @@ impl Table {
     pub fn ranges(&self) -> Vec<(u64, u64)> {
         self.work.iter().map(|w| (w.start, w.end)).collect()
     }
+
+    /// Every slot with its progress, for pause and resume.
+    pub fn snapshot(&self) -> Vec<Saved> {
+        self.work
+            .iter()
+            .map(|w| Saved {
+                start: w.start,
+                end: w.end,
+                next: w.next,
+            })
+            .collect()
+    }
+
+    /// Rebuilds a table from [`Table::snapshot`]. Finished slots stay finished. The others are
+    /// unclaimed and continue from `next`.
+    pub fn restore(saved: &[Saved]) -> Self {
+        Self {
+            work: saved
+                .iter()
+                .map(|s| Work {
+                    start: s.start,
+                    next: s.next,
+                    end: s.end,
+                    state: if s.next > s.end {
+                        State::Done
+                    } else {
+                        State::Unclaimed
+                    },
+                })
+                .collect(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -144,6 +205,37 @@ mod tests {
     use super::*;
 
     const MIB: u64 = 1 << 20;
+
+    #[test]
+    fn snapshot_restore_continues_where_it_stopped() {
+        let total = 8 * MIB;
+        let mut table = Table::new(&plan(total, 2));
+        let slot = table.claim().unwrap();
+        table.advance(slot, 2 * MIB);
+        let saved = table.snapshot();
+        assert!(is_consistent(&saved, total));
+        let mut resumed = Table::restore(&saved);
+        assert!(!resumed.all_done());
+        let first = resumed.claim().unwrap();
+        assert_eq!(resumed.span(first), (2 * MIB, 4 * MIB - 1));
+        let second = resumed.claim().unwrap();
+        assert_eq!(resumed.span(second), (4 * MIB, 8 * MIB - 1));
+        for slot in [first, second] {
+            let (_, end) = resumed.span(slot);
+            resumed.advance(slot, end + 1);
+            resumed.finish(slot);
+        }
+        assert!(resumed.all_done());
+    }
+
+    #[test]
+    fn consistency_rejects_gaps_and_overlaps() {
+        let slot = |start, end, next| Saved { start, end, next };
+        assert!(!is_consistent(&[slot(0, 9, 0)], 20));
+        assert!(!is_consistent(&[slot(0, 9, 0), slot(5, 19, 5)], 20));
+        assert!(is_consistent(&[slot(0, 9, 10), slot(10, 19, 12)], 20));
+        assert!(!is_consistent(&[slot(0, 9, 11), slot(10, 19, 10)], 20));
+    }
 
     #[test]
     fn plan_covers_the_file_exactly() {
