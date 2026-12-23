@@ -1,6 +1,7 @@
 name: CI — Windows Portable App (100% Pure Rust)
 
 on:
+  workflow_call:
   push:
     branches: [main]
     paths:
