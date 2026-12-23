@@ -7,13 +7,14 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::broadcast;
 use torrent_db::Db;
 use torrent_diag::{DEFAULT_LOG_CAPACITY, RingLogger, RollingLog};
 use torrent_engine::adapter::{Engine, EngineConfig, EngineError};
 
+mod control;
 mod events;
 mod governor;
 mod library;
@@ -21,6 +22,10 @@ mod rss_poll;
 mod settings;
 mod stream;
 
+pub use control::{
+    AddTorrentRequest, FileDetail, FileEntry, FilePriority, TorrentDetail, TorrentListFilter,
+    TorrentPreview, TorrentSource,
+};
 pub use events::CoreEvent;
 pub use library::{
     PlaybackEntry, ProxyInfo, ProxyInput, ProxyProbe, RssFeedInfo, RssItemInfo, StorageStatus,
@@ -168,6 +173,12 @@ pub struct TorrentEngine {
     events: broadcast::Sender<CoreEvent>,
     /// Explicit per-torrent download caps, bytes per second, keyed by info hash.
     download_limits: Mutex<HashMap<String, u64>>,
+    /// Explicit per-torrent upload caps, bytes per second, keyed by info hash.
+    upload_limits: Mutex<HashMap<String, u64>>,
+    /// Share rules per torrent, for this session.
+    share_rules: Mutex<HashMap<String, control::ShareRule>>,
+    /// When each finished torrent was first seen finished, for the seeding time rule.
+    seeding_since: Mutex<HashMap<String, Instant>>,
     /// Proxy passwords for this session. Never written to the ledger.
     proxy_passwords: Mutex<HashMap<String, String>>,
     /// Torrents the wifi-only policy paused, so they can be resumed later.
@@ -269,6 +280,9 @@ impl TorrentEngine {
             db: Arc::new(db),
             events: broadcast::channel(events::EVENT_CAPACITY).0,
             download_limits: Mutex::new(HashMap::new()),
+            upload_limits: Mutex::new(HashMap::new()),
+            share_rules: Mutex::new(HashMap::new()),
+            seeding_since: Mutex::new(HashMap::new()),
             proxy_passwords: Mutex::new(HashMap::new()),
             policy_paused: Mutex::new(Vec::new()),
             stream_server: Mutex::new(None),

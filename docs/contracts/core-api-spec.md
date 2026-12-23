@@ -50,6 +50,16 @@ The session and library surface is now live. All calls are additive; no M0 name 
   records its items and starts nothing. Later matches with `auto_mode = download` and `auto_start` add a
   magnet when the item has an info hash. Items with only a `.torrent` link are recorded, not downloaded.
   Failures are kept on the feed (`last_error`).
+- Controls (BAB 13.3): `inspect_magnet`, `inspect_torrent_bytes`, `inspect_torrent_path` (a torrent added
+  paused to read its files, then removed; its files on disk are kept; magnet metadata wait is bounded at 30 s),
+  `add_torrent(AddTorrentRequest)`, `list_torrents_filtered(TorrentListFilter)`, `get_torrent_detail`,
+  `recheck_torrent` and `force_reannounce` (both re-add the torrent with its files kept, since the engine has
+  no separate verify or announce call), `set_file_priority(id, file_index, FilePriority)` (a `Skip` file is not
+  downloaded), `set_share_limits(id, ratio, seed_time_secs, no_seed)`, `enforce_share_limits()` (run by the
+  60-second tick; pauses finished torrents whose rule holds), `set_torrent_speed_limits(id, max_dl, max_ul)`
+  (the global download cap still applies, and the smaller cap wins), and `keep_streamed_file(id, target_dir)`
+  (for the whole torrent, not one file). Share rules and file priorities last for the session.
+  `list_torrents` keeps its signature. The filter is `list_torrents_filtered`.
 - Streams: `open_stream(id, file_index) -> StreamSession` grants a loopback URL for one file, with pieces
   requested in order. `close_stream(session_id)` revokes it. Shutdown stops the stream server.
 - Storage: `storage_status` (free bytes and the stream cache quota).

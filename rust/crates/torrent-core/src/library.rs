@@ -516,8 +516,13 @@ impl TorrentEngine {
         let global = int_setting(&self.db, "global_max_dl_bps")?;
         let global = u64::try_from(global).unwrap_or(0);
         let limit = governor::effective_download_limit(per_torrent, global);
+        // The engine replaces both caps at once, so the upload cap is passed along.
+        let upload = locked(&self.upload_limits)?
+            .get(hash)
+            .copied()
+            .map(|bps| u32::try_from(bps).unwrap_or(u32::MAX));
         session
-            .set_download_limit(hash, limit)
+            .set_speed_limits(hash, limit, upload)
             .map_err(|e| crate::engine_err(&e))
     }
 }

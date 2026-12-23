@@ -379,6 +379,56 @@ impl Engine {
         Ok(())
     }
 
+    /// Download and upload caps together, bytes per second. `None` means no cap. The engine
+    /// replaces both caps at once, so the caller passes the current value of each.
+    pub fn set_speed_limits(&self, hash: &str, dl: Option<u32>, ul: Option<u32>) -> Result<()> {
+        let h = self.handle(hash)?;
+        h.set_ratelimits(LimitsConfig {
+            upload_bps: ul.and_then(NonZeroU32::new),
+            download_bps: dl.and_then(NonZeroU32::new),
+        });
+        Ok(())
+    }
+
+    /// Name-and-length list of every file of a torrent, in torrent order. Fails while the
+    /// metadata of a magnet link is still unresolved.
+    pub fn files(&self, hash: &str) -> Result<Vec<(String, u64)>> {
+        let handle = self.handle(hash)?;
+        let files = handle
+            .with_metadata(|m| {
+                m.file_infos
+                    .iter()
+                    .map(|f| (f.relative_filename.to_string_lossy().into_owned(), f.len))
+                    .collect::<Vec<_>>()
+            })
+            .map_err(|_| EngineError::NotResolved(hash.to_owned()))?;
+        Ok(files)
+    }
+
+    /// Removes a torrent and adds it again from the same source, keeping its files. The engine
+    /// checks the files on disk and announces again. The paused state is kept.
+    pub async fn readd(&self, hash: &str) -> Result<String> {
+        let source = self
+            .sources
+            .lock()
+            .map_err(|_| poisoned())?
+            .get(hash)
+            .cloned()
+            .ok_or_else(|| EngineError::Unknown(hash.to_owned()))?;
+        let was_paused = self.is_paused(hash)?;
+        self.remove(hash, false).await?;
+        let opts = AddTorrentOptions {
+            paused: true,
+            overwrite: true,
+            ..Default::default()
+        };
+        let new_hash = self.add(source, opts, Vec::new()).await?;
+        if !was_paused {
+            self.unpause(&new_hash).await?;
+        }
+        Ok(new_hash)
+    }
+
     /// Wait until the torrent's initial check has finished. The engine refuses file selection
     /// while a torrent is initialising, so [`Engine::set_wanted_files`] waits here first.
     pub async fn wait_until_initialized(&self, hash: &str) -> Result<()> {

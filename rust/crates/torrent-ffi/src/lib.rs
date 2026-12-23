@@ -189,6 +189,70 @@ pub trait EventListener: Send + Sync {
 }
 
 /// A playback URL granted by the stream server. Revoke it with `close_stream`.
+/// Priority of one file. `Skip` files are not downloaded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FilePriority {
+    Skip,
+    Normal,
+    High,
+}
+
+/// Input for `TorrentEngine::add_torrent`. Set exactly one of `magnet`, `torrent_bytes` and
+/// `torrent_path`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AddTorrentRecord {
+    pub magnet: Option<String>,
+    pub torrent_bytes: Option<Vec<u8>>,
+    pub torrent_path: Option<String>,
+    pub start_paused: bool,
+}
+
+/// Filters for `TorrentEngine::list_torrents_filtered`. `None` matches both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct TorrentListFilterRecord {
+    pub paused: Option<bool>,
+    pub finished: Option<bool>,
+}
+
+/// One file of a torrent.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FileEntryRecord {
+    pub index: u32,
+    pub path: String,
+    pub length: u64,
+}
+
+/// What a torrent contains, read before it is added.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TorrentPreviewRecord {
+    pub total_bytes: u64,
+    /// Private torrents refuse new trackers.
+    pub is_private: bool,
+    pub files: Vec<FileEntryRecord>,
+}
+
+/// One file of a torrent in the session.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FileDetailRecord {
+    pub index: u32,
+    pub path: String,
+    pub length: u64,
+    pub priority: FilePriority,
+}
+
+/// Details of one torrent: summary, files, uploaded bytes and limits.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TorrentDetailRecord {
+    pub summary: TorrentSummary,
+    pub uploaded_bytes: u64,
+    pub files: Vec<FileDetailRecord>,
+    pub share_ratio_limit: Option<f64>,
+    pub seed_time_limit_secs: Option<u64>,
+    pub no_seed: bool,
+    pub download_limit_bps: Option<u64>,
+    pub upload_limit_bps: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct StreamRecord {
     pub session_id: String,
@@ -393,6 +457,83 @@ fn ffi_network(state: torrent_core::NetworkState) -> NetworkState {
     }
 }
 
+fn core_priority(p: FilePriority) -> torrent_core::FilePriority {
+    match p {
+        FilePriority::Skip => torrent_core::FilePriority::Skip,
+        FilePriority::Normal => torrent_core::FilePriority::Normal,
+        FilePriority::High => torrent_core::FilePriority::High,
+    }
+}
+
+fn ffi_priority(p: torrent_core::FilePriority) -> FilePriority {
+    match p {
+        torrent_core::FilePriority::Skip => FilePriority::Skip,
+        torrent_core::FilePriority::Normal => FilePriority::Normal,
+        torrent_core::FilePriority::High => FilePriority::High,
+    }
+}
+
+fn ffi_preview(p: torrent_core::TorrentPreview) -> TorrentPreviewRecord {
+    TorrentPreviewRecord {
+        total_bytes: p.total_bytes,
+        is_private: p.is_private,
+        files: p.files.into_iter().map(ffi_file_entry).collect(),
+    }
+}
+
+fn ffi_file_entry(f: torrent_core::FileEntry) -> FileEntryRecord {
+    FileEntryRecord {
+        index: f.index,
+        path: f.path,
+        length: f.length,
+    }
+}
+
+fn ffi_detail(d: torrent_core::TorrentDetail) -> TorrentDetailRecord {
+    TorrentDetailRecord {
+        summary: ffi_summary(d.summary),
+        uploaded_bytes: d.uploaded_bytes,
+        files: d
+            .files
+            .into_iter()
+            .map(|f| FileDetailRecord {
+                index: f.index,
+                path: f.path,
+                length: f.length,
+                priority: ffi_priority(f.priority),
+            })
+            .collect(),
+        share_ratio_limit: d.share_ratio_limit,
+        seed_time_limit_secs: d.seed_time_limit_secs,
+        no_seed: d.no_seed,
+        download_limit_bps: d.download_limit_bps,
+        upload_limit_bps: d.upload_limit_bps,
+    }
+}
+
+/// Turns the one-of-three input into a core request. Anything else is invalid input.
+fn core_add_request(r: AddTorrentRecord) -> Result<torrent_core::AddTorrentRequest, FfiError> {
+    let sources = [
+        r.magnet.is_some(),
+        r.torrent_bytes.is_some(),
+        r.torrent_path.is_some(),
+    ];
+    if sources.iter().filter(|set| **set).count() != 1 {
+        return Err(FfiError::InvalidInput);
+    }
+    let source = if let Some(uri) = r.magnet {
+        torrent_core::TorrentSource::Magnet(uri)
+    } else if let Some(bytes) = r.torrent_bytes {
+        torrent_core::TorrentSource::TorrentBytes(bytes)
+    } else {
+        torrent_core::TorrentSource::TorrentPath(r.torrent_path.unwrap_or_default())
+    };
+    Ok(torrent_core::AddTorrentRequest {
+        source,
+        start_paused: r.start_paused,
+    })
+}
+
 fn ffi_summary(summary: torrent_core::TorrentSummary) -> TorrentSummary {
     TorrentSummary {
         id: summary.id,
@@ -471,6 +612,8 @@ impl TorrentEngine {
                     loop {
                         // An error means no session or no feed is due. The loop keeps going.
                         let _ = core.poll_due_rss_feeds().await;
+                        // Share rules run on the same tick. No session means nothing to check.
+                        let _ = core.enforce_share_limits().await;
                         tokio::time::sleep(RSS_CHECK_INTERVAL).await;
                     }
                 }));
@@ -620,6 +763,123 @@ impl TorrentEngine {
 
     pub fn set_sequential_mode(&self, id: String, enabled: bool) -> Result<(), FfiError> {
         guard(|| Ok(self.inner.set_sequential_mode(&id, enabled)?))
+    }
+
+    /// Reads a magnet's files. The torrent is removed again afterwards, and its files on disk are
+    /// kept. Blocks for up to 30 s while the metadata arrives.
+    pub fn inspect_magnet(&self, uri: String) -> Result<TorrentPreviewRecord, FfiError> {
+        guard(|| {
+            let preview = self.runtime.block_on(self.inner.inspect_magnet(&uri))?;
+            Ok(ffi_preview(preview))
+        })
+    }
+
+    pub fn inspect_torrent_bytes(&self, bytes: Vec<u8>) -> Result<TorrentPreviewRecord, FfiError> {
+        guard(|| {
+            let preview = self
+                .runtime
+                .block_on(self.inner.inspect_torrent_bytes(bytes))?;
+            Ok(ffi_preview(preview))
+        })
+    }
+
+    pub fn inspect_torrent_path(&self, path: String) -> Result<TorrentPreviewRecord, FfiError> {
+        guard(|| {
+            let preview = self
+                .runtime
+                .block_on(self.inner.inspect_torrent_path(&path))?;
+            Ok(ffi_preview(preview))
+        })
+    }
+
+    /// Adds a torrent from one source and returns its id.
+    pub fn add_torrent(&self, request: AddTorrentRecord) -> Result<String, FfiError> {
+        guard(|| {
+            let request = core_add_request(request)?;
+            Ok(self.runtime.block_on(self.inner.add_torrent(request))?)
+        })
+    }
+
+    pub fn list_torrents_filtered(
+        &self,
+        filter: TorrentListFilterRecord,
+    ) -> Result<Vec<TorrentSummary>, FfiError> {
+        guard(|| {
+            let core_filter = torrent_core::TorrentListFilter {
+                paused: filter.paused,
+                finished: filter.finished,
+            };
+            Ok(self
+                .inner
+                .list_torrents_filtered(core_filter)?
+                .into_iter()
+                .map(ffi_summary)
+                .collect())
+        })
+    }
+
+    pub fn get_torrent_detail(&self, id: String) -> Result<TorrentDetailRecord, FfiError> {
+        guard(|| Ok(ffi_detail(self.inner.get_torrent_detail(&id)?)))
+    }
+
+    /// Checks the files on disk again. The torrent is re-added with its files kept.
+    pub fn recheck_torrent(&self, id: String) -> Result<(), FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.recheck_torrent(&id))?))
+    }
+
+    /// Announces to the trackers again, by the same re-add as `recheck_torrent`.
+    pub fn force_reannounce(&self, id: String) -> Result<(), FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.force_reannounce(&id))?))
+    }
+
+    /// Sets one file's priority. A `Skip` file is not downloaded.
+    pub fn set_file_priority(
+        &self,
+        id: String,
+        file_index: u32,
+        priority: FilePriority,
+    ) -> Result<(), FfiError> {
+        guard(|| {
+            let core = core_priority(priority);
+            Ok(self
+                .runtime
+                .block_on(self.inner.set_file_priority(&id, file_index, core))?)
+        })
+    }
+
+    /// Share rules for one torrent. `None` means unlimited. `no_seed` pauses the torrent once it
+    /// finishes. Rules last for this session.
+    pub fn set_share_limits(
+        &self,
+        id: String,
+        ratio: Option<f64>,
+        seed_time_secs: Option<u64>,
+        no_seed: bool,
+    ) -> Result<(), FfiError> {
+        guard(|| Ok(self.inner.set_share_limits(&id, ratio, seed_time_secs, no_seed)?))
+    }
+
+    /// Download and upload caps for one torrent, bytes per second. `None` or `0` means no own cap.
+    pub fn set_torrent_speed_limits(
+        &self,
+        id: String,
+        max_dl_bps: Option<u64>,
+        max_ul_bps: Option<u64>,
+    ) -> Result<(), FfiError> {
+        guard(|| Ok(self.inner.set_torrent_speed_limits(&id, max_dl_bps, max_ul_bps)?))
+    }
+
+    /// Copies a stream-only torrent into `target_dir`, or into the default downloads folder.
+    pub fn keep_streamed_file(
+        &self,
+        id: String,
+        target_dir: Option<String>,
+    ) -> Result<(), FfiError> {
+        guard(|| {
+            Ok(self
+                .runtime
+                .block_on(self.inner.keep_streamed_file(&id, target_dir.as_deref()))?)
+        })
     }
 
     /// Replaces the event listener. Events are forwarded from a background task that holds only
@@ -898,6 +1158,36 @@ mod tests {
             Some(2001)
         );
         engine.shutdown().expect("shutdown");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn torrent_controls_refuse_bad_input_and_need_a_session() {
+        let dir = std::env::temp_dir().join(format!("alirin-ffi-ctl-{}", std::process::id()));
+        let engine = TorrentEngine::new(config(&dir.to_string_lossy())).expect("engine");
+        let hash = "0123456789abcdef0123456789abcdef01234567".to_owned();
+        let two_sources = AddTorrentRecord {
+            magnet: Some("magnet:?xt=urn:btih:00".to_owned()),
+            torrent_bytes: Some(vec![1]),
+            torrent_path: None,
+            start_paused: false,
+        };
+        assert_eq!(engine.add_torrent(two_sources).err().map(|e| e.code()), Some(2001));
+        assert_eq!(
+            engine
+                .set_share_limits(hash.clone(), None, None, true)
+                .err()
+                .map(|e| e.code()),
+            Some(1003)
+        );
+        assert_eq!(engine.get_torrent_detail(hash).err().map(|e| e.code()), Some(1003));
+        let one_source = AddTorrentRecord {
+            magnet: None,
+            torrent_bytes: None,
+            torrent_path: Some("/tmp/x.torrent".to_owned()),
+            start_paused: true,
+        };
+        assert!(core_add_request(one_source).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

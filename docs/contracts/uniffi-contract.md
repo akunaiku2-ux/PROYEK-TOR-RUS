@@ -28,6 +28,14 @@
     `add_torrent_from_fd(fd: i32) -> String`, `list_torrents()`, `get_torrent(id)`, `pause_torrent(id)`,
     `resume_torrent(id)`, `remove_torrent(id, delete_files)`, `pause_all()`, `resume_all()`,
     `set_torrent_download_limit(id, ...)`, `set_sequential_mode(id, enabled)`.
+  - Controls (BAB 13.3): `inspect_magnet(uri)`, `inspect_torrent_bytes(bytes)`, `inspect_torrent_path(path)`
+    return `TorrentPreviewRecord` and remove the torrent again, keeping its files. `add_torrent(AddTorrentRecord)`
+    takes exactly one of `magnet`, `torrent_bytes`, `torrent_path`. `list_torrents_filtered(TorrentListFilterRecord)`,
+    `get_torrent_detail(id) -> TorrentDetailRecord`, `recheck_torrent(id)`, `force_reannounce(id)`,
+    `set_file_priority(id, file_index, FilePriority)`, `set_share_limits(id, ratio?, seed_time_secs?, no_seed)`,
+    `set_torrent_speed_limits(id, max_dl_bps?, max_ul_bps?)`, `keep_streamed_file(id, target_dir?)`.
+    `recheck_torrent` and `force_reannounce` both re-add the torrent with its files kept, because the
+    engine has no separate verify or announce call.
   - Streams: `open_stream(id, file_index: u32) -> StreamRecord`, `close_stream(session_id)`.
   - Settings: `get_setting_json(key)`, `set_setting_json(key, value_json)`, `export_settings()`,
     `import_settings(json) -> u32`.
@@ -42,9 +50,10 @@
   - Events: `set_event_listener(Arc<dyn EventListener>)`.
 - `callback interface EventListener { on_event(AppEvent) }`, with `AppEvent` mirroring `CoreEvent`.
 - Records: `CoreConfig { data_dir: String, tls: TlsMode }`, `SelfCheckReport`, `NetworkDiagnostics`,
-  `TorrentSummary { id, paused, finished, progress_bytes, total_bytes, live_peers }`, `StreamRecord`, and the
-  proxy, playback, RSS and storage records.
-- Enums: `TlsMode`, `NetworkState`.
+  `TorrentSummary { id, paused, finished, progress_bytes, total_bytes, live_peers }`, `StreamRecord`,
+  `AddTorrentRecord`, `TorrentListFilterRecord`, `TorrentPreviewRecord`, `FileEntryRecord`,
+  `TorrentDetailRecord`, `FileDetailRecord`, and the proxy, playback, RSS and storage records.
+- Enums: `TlsMode`, `NetworkState`, `FilePriority` (`Skip`, `Normal`, `High`).
 - `FfiError` is a flat error. Its message starts with the stable code, for example `1001 invalid configuration`.
 
 ### Boundary rules in force (BAB 14.3)
@@ -52,15 +61,20 @@
 - Listener: the engine handle keeps the platform listener as a strong `Arc`, and the forwarding task holds only a
   `Weak`. `shutdown()` aborts the forwarding task and drops the `Arc`. After a shutdown the app calls
   `set_event_listener` again. Replacing the listener aborts the old task.
-- Background tasks: `start()` starts an RSS poll loop (every 60 seconds, each feed on its own interval).
-  `shutdown()` aborts it.
+- Background tasks: `start()` starts a loop every 60 seconds that polls due RSS feeds and then enforces
+  share limits (`enforce_share_limits`). `shutdown()` aborts it.
 - File descriptors: `add_torrent_from_fd(fd)` takes a descriptor that the Kotlin caller has detached
   (`ParcelFileDescriptor.detachFd()`). The function owns it and closes it once. A negative descriptor is refused.
   Files over 10 MiB are refused. The unsafe read is the only `unsafe` in the crate (`fd_bridge.rs`).
 - Every exported call runs inside `catch_unwind`. A panic becomes `Internal` (9001).
 
-Not yet exported (M4 or later): HTTP downloads, cache cleaner, file priority, share limits, tracker edits,
-and piece maps for a player's seek bar.
+Not yet exported (M4 or later): HTTP downloads (`probe_http_url`, `enqueue_http_download`, pause, resume,
+cancel), cache cleaner (`get_storage_breakdown`, `set_stream_cache_quota_bytes`, `evict_stream_cache_now`,
+`clear_cache_category`), tracker edits (`add_tracker`, `remove_tracker`), piece maps
+(`get_piece_map_for_file`), `on_app_foreground`, and the peers, trackers, web seeds and speed history fields of `TorrentDetailRecord`. External stream URLs
+(`open_stream` with `external`, `revoke_stream_token`) are not exported either.
+Tracker edits wait for an engine call that reads the current tracker list. Share limits and file priority
+are per session. They are not stored in the ledger yet.
 
 Deviation from `events-and-errors.md`: `get_redacted_logs` is `recent_logs` and returns `Vec<String>`,
 not `Vec<LogEntry>`. Needs a contract change issue before a consumer depends on it.
