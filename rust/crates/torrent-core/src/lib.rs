@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tokio::sync::broadcast;
 use torrent_db::Db;
-use torrent_diag::{DEFAULT_LOG_CAPACITY, RingLogger};
+use torrent_diag::{DEFAULT_LOG_CAPACITY, RingLogger, RollingLog};
 use torrent_engine::adapter::{Engine, EngineConfig, EngineError};
 
 mod events;
@@ -25,6 +25,10 @@ pub use library::{
 
 /// Ledger file inside the data directory.
 const DB_FILE: &str = "alirin.db";
+/// Log file inside `data_dir/logs`, its size limit, and how many rotated files are kept.
+const LOG_FILE: &str = "alirin.log";
+const LOG_FILE_BYTES: u64 = 1024 * 1024;
+const LOG_FILES_KEPT: usize = 3;
 
 /// Errors crossing the facade. Codes are stable (`docs/contracts/events-and-errors.md`).
 /// Messages never contain paths, tokens or IP addresses.
@@ -154,6 +158,7 @@ pub struct TorrentEngine {
     tls: TlsMode,
     network: Mutex<Option<NetworkState>>,
     logs: Mutex<RingLogger>,
+    file_log: Mutex<RollingLog>,
     session: Mutex<Option<Arc<Engine>>>,
     db: Arc<Db>,
     events: broadcast::Sender<CoreEvent>,
@@ -245,11 +250,15 @@ impl TorrentEngine {
         std::fs::create_dir_all(&config.data_dir).map_err(|_| TorrentCoreError::Storage)?;
         let db = Db::open(&config.data_dir.join(DB_FILE)).map_err(|_| TorrentCoreError::Storage)?;
         let mask_peers = settings::bool_setting(&db, "privacy_mask_peer_ips_in_logs")?;
+        let log_dir = config.data_dir.join("logs");
+        std::fs::create_dir_all(&log_dir).map_err(|_| TorrentCoreError::Storage)?;
+        let file_log = RollingLog::new(log_dir.join(LOG_FILE), LOG_FILE_BYTES, LOG_FILES_KEPT);
         Ok(Self {
             data_dir: config.data_dir,
             tls: config.tls,
             network: Mutex::new(None),
             logs: Mutex::new(RingLogger::new(DEFAULT_LOG_CAPACITY, mask_peers)),
+            file_log: Mutex::new(file_log),
             session: Mutex::new(None),
             db: Arc::new(db),
             events: broadcast::channel(events::EVENT_CAPACITY).0,
@@ -520,9 +529,16 @@ impl TorrentEngine {
             .is_some_and(|state| paused_by_network_policy(wifi_only, state)))
     }
 
-    /// Stores one log line. Secrets are removed before it is kept (BAB 12.2).
+    /// Stores one log line in the buffer and in the rolling file under `data_dir/logs`. Secrets
+    /// are removed before either copy is kept (BAB 12.2). A failed file write does not fail the
+    /// call, because the buffer still has the line.
     pub fn log_line(&self, line: &str) -> Result<(), TorrentCoreError> {
-        locked(&self.logs)?.push(line);
+        let mask = {
+            let mut logs = locked(&self.logs)?;
+            logs.push(line);
+            logs.mask_peer_ips()
+        };
+        let _ = locked(&self.file_log)?.write_line(line, mask);
         Ok(())
     }
 
@@ -531,7 +547,7 @@ impl TorrentEngine {
         Ok(locked(&self.logs)?.recent(usize::try_from(limit).unwrap_or(usize::MAX)))
     }
 
-    /// Empties the log buffer.
+    /// Empties the in-memory buffer. The log file is kept.
     pub fn clear_logs(&self) -> Result<(), TorrentCoreError> {
         locked(&self.logs)?.clear();
         Ok(())
@@ -701,6 +717,19 @@ mod tests {
         );
         engine.clear_logs().unwrap();
         assert!(engine.recent_logs(10).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn logs_are_written_to_the_rolling_file_redacted() {
+        let (engine, dir) = engine_in_temp("log-file");
+        engine.log_line("Cookie: sid=abc").unwrap();
+        engine.log_line("peer 10.1.2.3").unwrap();
+        let text = std::fs::read_to_string(dir.join("logs").join(LOG_FILE)).unwrap();
+        assert!(text.contains("Cookie: [REDACTED]"));
+        assert!(text.contains("10.1.*.*"));
+        assert!(!text.contains("sid=abc"));
+        assert!(!text.contains("10.1.2.3"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
