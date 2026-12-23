@@ -463,9 +463,14 @@ impl TorrentEngine {
             }
             let mut held = Vec::new();
             for hash in session.info_hashes() {
-                let paused = session.is_paused(&hash).map_err(|e| crate::engine_err(&e))?;
+                let paused = session
+                    .is_paused(&hash)
+                    .map_err(|e| crate::engine_err(&e))?;
                 if !paused {
-                    session.pause(&hash).await.map_err(|e| crate::engine_err(&e))?;
+                    session
+                        .pause(&hash)
+                        .await
+                        .map_err(|e| crate::engine_err(&e))?;
                     held.push(hash);
                 }
             }
@@ -478,7 +483,10 @@ impl TorrentEngine {
             if !held.is_empty() {
                 for hash in held {
                     if session.info_hashes().contains(&hash) {
-                        session.unpause(&hash).await.map_err(|e| crate::engine_err(&e))?;
+                        session
+                            .unpause(&hash)
+                            .await
+                            .map_err(|e| crate::engine_err(&e))?;
                     }
                 }
                 self.emit(CoreEvent::NetworkPolicyChanged { paused: false });

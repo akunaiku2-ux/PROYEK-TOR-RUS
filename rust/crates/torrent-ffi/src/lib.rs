@@ -166,7 +166,7 @@ pub enum AppEvent {
 }
 
 /// Implemented by the platform. Called from a background task, never from the UI thread.
-#[uniffi::export(callback_interface)]
+#[uniffi::export(with_foreign)]
 pub trait EventListener: Send + Sync {
     fn on_event(&self, event: AppEvent);
 }
@@ -594,7 +594,14 @@ impl TorrentEngine {
     }
 
     pub fn list_proxies(&self) -> Result<Vec<ProxyRecord>, FfiError> {
-        guard(|| Ok(self.inner.list_proxies()?.into_iter().map(ffi_proxy).collect()))
+        guard(|| {
+            Ok(self
+                .inner
+                .list_proxies()?
+                .into_iter()
+                .map(ffi_proxy)
+                .collect())
+        })
     }
 
     pub fn remove_proxy(&self, id: String) -> Result<(), FfiError> {
@@ -614,9 +621,9 @@ impl TorrentEngine {
         target_port: u16,
     ) -> Result<ProxyProbeRecord, FfiError> {
         guard(|| {
-            let probe = self
-                .runtime
-                .block_on(self.inner.probe_proxy(&id, &target_host, target_port))?;
+            let probe =
+                self.runtime
+                    .block_on(self.inner.probe_proxy(&id, &target_host, target_port))?;
             Ok(ProxyProbeRecord {
                 ok: probe.ok,
                 latency_ms: probe.latency_ms,
@@ -655,7 +662,14 @@ impl TorrentEngine {
     }
 
     pub fn list_rss_feeds(&self) -> Result<Vec<RssFeedRecord>, FfiError> {
-        guard(|| Ok(self.inner.list_rss_feeds()?.into_iter().map(ffi_feed).collect()))
+        guard(|| {
+            Ok(self
+                .inner
+                .list_rss_feeds()?
+                .into_iter()
+                .map(ffi_feed)
+                .collect())
+        })
     }
 
     pub fn set_rss_feed_enabled(&self, id: String, enabled: bool) -> Result<(), FfiError> {
@@ -666,7 +680,11 @@ impl TorrentEngine {
         guard(|| Ok(self.inner.remove_rss_feed(&id)?))
     }
 
-    pub fn list_rss_items(&self, feed_id: String, limit: u32) -> Result<Vec<RssItemRecord>, FfiError> {
+    pub fn list_rss_items(
+        &self,
+        feed_id: String,
+        limit: u32,
+    ) -> Result<Vec<RssItemRecord>, FfiError> {
         guard(|| {
             Ok(self
                 .inner

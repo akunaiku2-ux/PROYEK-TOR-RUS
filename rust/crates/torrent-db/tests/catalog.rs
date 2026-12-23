@@ -1,11 +1,11 @@
 //! Proxy and playback repositories over an in-memory ledger.
 
 use torrent_db::Db;
+use torrent_db::DbError;
 use torrent_db::catalog::{
     PlaybackRow, ProxyRow, clear_playback, delete_proxy, get_proxy, list_continue_watching,
     list_proxies, record_proxy_probe, set_active_proxy, upsert_playback, upsert_proxy,
 };
-use torrent_db::DbError;
 
 fn proxy(id: &str, created: i64) -> ProxyRow {
     ProxyRow {

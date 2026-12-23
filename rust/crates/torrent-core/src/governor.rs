@@ -8,11 +8,14 @@
 /// The per-torrent cap and the global cap both apply, so the smaller of the two wins. `None`
 /// means unlimited. A cap above `u32::MAX` is clamped, because the engine takes a `u32`.
 pub fn effective_download_limit(per_torrent: Option<u64>, global: u64) -> Option<u32> {
-    [per_torrent.filter(|v| *v > 0), Some(global).filter(|v| *v > 0)]
-        .into_iter()
-        .flatten()
-        .min()
-        .map(|v| u32::try_from(v).unwrap_or(u32::MAX))
+    [
+        per_torrent.filter(|v| *v > 0),
+        Some(global).filter(|v| *v > 0),
+    ]
+    .into_iter()
+    .flatten()
+    .min()
+    .map(|v| u32::try_from(v).unwrap_or(u32::MAX))
 }
 
 /// Whether one more torrent may become active, given how many are active now.

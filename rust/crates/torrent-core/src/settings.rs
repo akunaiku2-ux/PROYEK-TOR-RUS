@@ -52,7 +52,13 @@ const SPECS: &[(&str, Kind)] = &[
     ("enable_upnp", Kind::Bool),
     ("enable_utp", Kind::Bool),
     ("mse_mode", Kind::Choice(&["enabled", "disabled", "forced"])),
-    ("listen_port", Kind::Int { min: 0, max: 65_535 }),
+    (
+        "listen_port",
+        Kind::Int {
+            min: 0,
+            max: 65_535,
+        },
+    ),
     ("sequential_default", Kind::Bool),
     ("privacy_mask_peer_ips_in_logs", Kind::Bool),
     ("max_concurrent_torrents", Kind::Int { min: 1, max: 32 }),
@@ -149,7 +155,9 @@ impl TorrentEngine {
     /// Stores a setting from JSON text. The text is checked the same way as [`Self::set_setting`].
     pub fn set_setting_json(&self, key: &str, json: &str) -> Result<(), TorrentCoreError> {
         if json.len() > MAX_SETTINGS_JSON_BYTES {
-            return Err(TorrentCoreError::InvalidInput("setting value too large".to_owned()));
+            return Err(TorrentCoreError::InvalidInput(
+                "setting value too large".to_owned(),
+            ));
         }
         let value: Value = serde_json::from_str(json)
             .map_err(|_| TorrentCoreError::InvalidInput("setting value is not JSON".to_owned()))?;
@@ -178,7 +186,9 @@ impl TorrentEngine {
     /// checked first, and the write is all or nothing. Returns how many keys were stored.
     pub fn import_settings(&self, json: &str) -> Result<usize, TorrentCoreError> {
         if json.len() > MAX_SETTINGS_JSON_BYTES {
-            return Err(TorrentCoreError::InvalidInput("settings file too large".to_owned()));
+            return Err(TorrentCoreError::InvalidInput(
+                "settings file too large".to_owned(),
+            ));
         }
         let value: Value = serde_json::from_str(json)
             .map_err(|_| TorrentCoreError::InvalidInput("settings are not JSON".to_owned()))?;

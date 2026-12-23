@@ -317,7 +317,10 @@ impl TorrentEngine {
         let mut active = 0;
         for hash in session.info_hashes() {
             let paused = session.is_paused(&hash).map_err(|e| engine_err(&e))?;
-            let finished = session.progress(&hash).map_err(|e| engine_err(&e))?.finished;
+            let finished = session
+                .progress(&hash)
+                .map_err(|e| engine_err(&e))?
+                .finished;
             if !paused && !finished {
                 active += 1;
             }
@@ -342,7 +345,9 @@ impl TorrentEngine {
     /// Settings applied to a torrent right after it is added.
     fn after_add(&self, session: &Engine, hash: &str) -> Result<(), TorrentCoreError> {
         if settings::bool_setting(&self.db, "sequential_default")? {
-            session.set_sequential(hash, true).map_err(|e| engine_err(&e))?;
+            session
+                .set_sequential(hash, true)
+                .map_err(|e| engine_err(&e))?;
         }
         self.apply_download_limit(session, hash)?;
         self.emit(CoreEvent::TorrentAdded {
@@ -767,15 +772,24 @@ mod tests {
             TorrentCoreError::NotFound
         );
         assert_eq!(
-            engine.set_setting("max_concurrent_torrents", json!(0)).unwrap_err().code(),
+            engine
+                .set_setting("max_concurrent_torrents", json!(0))
+                .unwrap_err()
+                .code(),
             2001
         );
         assert_eq!(
-            engine.set_setting("mse_mode", json!("maybe")).unwrap_err().code(),
+            engine
+                .set_setting("mse_mode", json!("maybe"))
+                .unwrap_err()
+                .code(),
             2001
         );
         assert_eq!(
-            engine.set_setting("no_such_key", json!(1)).unwrap_err().code(),
+            engine
+                .set_setting("no_such_key", json!(1))
+                .unwrap_err()
+                .code(),
             2001
         );
         engine.set_setting("wifi_only", json!(true)).unwrap();
@@ -912,7 +926,10 @@ mod tests {
             2001
         );
         assert_eq!(
-            engine.add_rss_feed("not a url", "Bad", 600).unwrap_err().code(),
+            engine
+                .add_rss_feed("not a url", "Bad", 600)
+                .unwrap_err()
+                .code(),
             2001
         );
         engine.set_rss_feed_enabled(&id, false).unwrap();
@@ -938,7 +955,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn network_policy_without_a_session_only_reports() {
         let (engine, dir) = engine_in_temp("policy");
-        engine.set_setting("wifi_only", serde_json::json!(true)).unwrap();
+        engine
+            .set_setting("wifi_only", serde_json::json!(true))
+            .unwrap();
         engine.notify_network_state(NetworkState::Cellular).unwrap();
         assert_eq!(engine.apply_network_policy().await, Ok(true));
         engine.notify_network_state(NetworkState::Wifi).unwrap();

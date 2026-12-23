@@ -21,8 +21,7 @@ pub fn get_setting_json(db: &Db, key: &str) -> Result<Option<String>> {
 /// Every key with its stored JSON text, sorted by key.
 pub fn list_settings_json(db: &Db) -> Result<Vec<(String, String)>> {
     db.with_conn(|conn| {
-        let mut stmt =
-            conn.prepare("SELECT key, value_json FROM app_settings ORDER BY key")?;
+        let mut stmt = conn.prepare("SELECT key, value_json FROM app_settings ORDER BY key")?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     })

@@ -116,7 +116,10 @@ pub fn set_active_proxy(db: &Db, id: Option<&str>) -> Result<()> {
         }
         tx.execute("UPDATE proxies SET is_active = 0 WHERE is_active = 1", [])?;
         if let Some(id) = id {
-            tx.execute("UPDATE proxies SET is_active = 1 WHERE id = ?1", params![id])?;
+            tx.execute(
+                "UPDATE proxies SET is_active = 1 WHERE id = ?1",
+                params![id],
+            )?;
         }
         tx.commit()?;
         Ok(())

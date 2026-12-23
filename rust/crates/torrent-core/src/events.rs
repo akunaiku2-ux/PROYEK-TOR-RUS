@@ -15,14 +15,26 @@ pub(crate) const EVENT_CAPACITY: usize = 256;
 pub enum CoreEvent {
     SessionStarted,
     SessionStopped,
-    TorrentAdded { id: String },
-    TorrentRemoved { id: String },
-    TorrentPaused { id: String },
-    TorrentResumed { id: String },
+    TorrentAdded {
+        id: String,
+    },
+    TorrentRemoved {
+        id: String,
+    },
+    TorrentPaused {
+        id: String,
+    },
+    TorrentResumed {
+        id: String,
+    },
     NetworkStateChanged(NetworkState),
     /// The wifi-only policy paused (`true`) or resumed (`false`) transfers.
-    NetworkPolicyChanged { paused: bool },
-    SettingChanged { key: String },
+    NetworkPolicyChanged {
+        paused: bool,
+    },
+    SettingChanged {
+        key: String,
+    },
     ProxyChanged,
     RssChanged,
 }
