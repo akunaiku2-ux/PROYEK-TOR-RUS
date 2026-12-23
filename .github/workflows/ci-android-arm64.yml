@@ -250,6 +250,7 @@ jobs:
             echo "### Android APK Build Summary"
             echo "- **ABI:** \`arm64-v8a\` ONLY (16 KB ELF verified)"
             echo "- **Signing:** \`$SIGN_STATUS\`"
+          echo "::notice::Signing status: $SIGN_STATUS — APK: $(basename "$APK_PATH")"
             echo "- **Size:** \`$SIZE\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
