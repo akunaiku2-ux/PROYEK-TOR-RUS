@@ -81,6 +81,25 @@ pub fn read_layout(handle: &ManagedTorrent) -> Result<Layout, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// The per-file levels the fallback acts on. With no levels set, every file has the default
+/// level 1, the same convention as the stream book. Files past the end of the levels, and files
+/// left out by `only_files`, count as 0 (not wanted).
+fn effective_priorities(handle: &ManagedTorrent, files: usize) -> Vec<u8> {
+    let mut levels = handle.file_priorities();
+    if levels.is_empty() {
+        levels = vec![1; files];
+    }
+    levels.resize(files, 0);
+    if let Some(only) = handle.only_files() {
+        for (index, level) in levels.iter_mut().enumerate() {
+            if !only.contains(&index) {
+                *level = 0;
+            }
+        }
+    }
+    levels
+}
+
 /// Whether any file that overlaps `piece` has a non-zero priority.
 pub fn piece_wanted(layout: &Layout, piece: u64, priorities: &[u8]) -> bool {
     piece_spans(piece, layout.piece_len, layout.total, &layout.bounds)
@@ -255,7 +274,7 @@ pub async fn run(
                 continue;
             }
         };
-        let priorities = handle.file_priorities();
+        let priorities = effective_priorities(&handle, layout.files.len());
         let now = Instant::now();
         let mut stalled: Option<u64> = None;
         let mut still_missing = HashMap::new();
