@@ -6,8 +6,8 @@
 //! Requests use the active proxy. Custom headers are not supported yet.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::task::JoinHandle;
 use torrent_db::Db;
