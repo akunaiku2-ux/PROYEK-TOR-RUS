@@ -63,3 +63,19 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 opt-level = "s"
+
+# Handoff #10 follow-up (AGENT-CORE request 1): same patch table as rust/Cargo.toml so the
+# windows workspace builds the patched rqbit (web-seed fallback, ADR-0002) once
+# scripts/prepare-rqbit.sh has materialised third_party/ (guarded step in the windows CI).
+[patch."https://github.com/anefzaoui/rqbit.git"]
+librqbit = { path = "../third_party/rqbit-088b5c98/crates/librqbit" }
+librqbit-bencode = { path = "../third_party/rqbit-088b5c98/crates/bencode" }
+librqbit-buffers = { path = "../third_party/rqbit-088b5c98/crates/buffers" }
+librqbit-clone-to-owned = { path = "../third_party/rqbit-088b5c98/crates/clone_to_owned" }
+librqbit-core = { path = "../third_party/rqbit-088b5c98/crates/librqbit_core" }
+librqbit-dht = { path = "../third_party/rqbit-088b5c98/crates/dht" }
+librqbit-lsd = { path = "../third_party/rqbit-088b5c98/crates/librqbit_lsd" }
+librqbit-peer-protocol = { path = "../third_party/rqbit-088b5c98/crates/peer_binary_protocol" }
+librqbit-sha1-wrapper = { path = "../third_party/rqbit-088b5c98/crates/sha1w" }
+librqbit-tracker-comms = { path = "../third_party/rqbit-088b5c98/crates/tracker_comms" }
+librqbit-upnp = { path = "../third_party/rqbit-088b5c98/crates/upnp" }
