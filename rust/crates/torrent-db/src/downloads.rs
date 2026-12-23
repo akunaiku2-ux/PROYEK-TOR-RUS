@@ -161,6 +161,28 @@ pub struct ProbeFields<'a> {
     pub file_name: &'a str,
 }
 
+/// Sets the file name once it is final (the name can change to avoid an existing file).
+pub fn set_file_name(db: &Db, id: &str, file_name: &str, now_ms: i64) -> Result<bool> {
+    db.with_conn(|conn| {
+        let n = conn.execute(
+            "UPDATE http_downloads SET file_name = ?2, updated_at_ms = ?3 WHERE id = ?1",
+            params![id, file_name, now_ms],
+        )?;
+        Ok(n > 0)
+    })
+}
+
+/// Sets the path of the partial file, which is known after the probe.
+pub fn set_part_path(db: &Db, id: &str, temp_part_path: &str, now_ms: i64) -> Result<bool> {
+    db.with_conn(|conn| {
+        let n = conn.execute(
+            "UPDATE http_downloads SET temp_part_path = ?2, updated_at_ms = ?3 WHERE id = ?1",
+            params![id, temp_part_path, now_ms],
+        )?;
+        Ok(n > 0)
+    })
+}
+
 /// Stores what the probe learned. Used before a download starts and on resume.
 pub fn set_probe(db: &Db, id: &str, probe: &ProbeFields<'_>, now_ms: i64) -> Result<bool> {
     db.with_conn(|conn| {

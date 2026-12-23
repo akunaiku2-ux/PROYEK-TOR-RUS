@@ -17,6 +17,7 @@ use torrent_engine::adapter::{Engine, EngineConfig, EngineError};
 mod control;
 mod events;
 mod governor;
+mod http_downloads;
 mod library;
 mod rss_poll;
 mod settings;
@@ -27,6 +28,7 @@ pub use control::{
     TorrentListFilter, TorrentPreview, TorrentSource,
 };
 pub use events::CoreEvent;
+pub use http_downloads::{HttpDownloadInfo, HttpDownloadRequest, HttpProbe};
 pub use library::{
     PlaybackEntry, ProxyInfo, ProxyInput, ProxyProbe, RssFeedInfo, RssItemInfo, StorageBreakdown,
     StorageStatus,
@@ -188,6 +190,8 @@ pub struct TorrentEngine {
     policy_paused: Mutex<Vec<String>>,
     /// Loopback server for playback URLs. Running only while the session runs.
     stream_server: Mutex<Option<Arc<torrent_stream::StreamServer>>>,
+    /// Running direct HTTP downloads, keyed by download id.
+    http_tasks: Mutex<HashMap<String, http_downloads::HttpTask>>,
 }
 
 impl std::fmt::Debug for TorrentEngine {
@@ -290,6 +294,7 @@ impl TorrentEngine {
             proxy_passwords: Mutex::new(HashMap::new()),
             policy_paused: Mutex::new(Vec::new()),
             stream_server: Mutex::new(None),
+            http_tasks: Mutex::new(HashMap::new()),
         })
     }
 
@@ -327,6 +332,7 @@ impl TorrentEngine {
 
     /// Stops the session and drops it. Safe to call when nothing runs.
     pub async fn shutdown(&self) -> Result<(), TorrentCoreError> {
+        self.stop_http_tasks()?;
         let session = locked(&self.session)?.take();
         if let Some(engine) = session {
             engine.shutdown().await;
