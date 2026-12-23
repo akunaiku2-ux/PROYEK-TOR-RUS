@@ -4,6 +4,9 @@
 //! `axum` or `hyper` type may appear in them (BAB 13).
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use torrent_diag::{DEFAULT_LOG_CAPACITY, RingLogger};
 
 /// Errors crossing the facade. Codes are stable (`docs/contracts/events-and-errors.md`).
 /// Messages never contain paths, tokens or IP addresses.
@@ -92,11 +95,35 @@ impl SelfCheckReport {
     }
 }
 
-/// The engine facade. M0 validates configuration; the session starts in M3.
+/// Snapshot for the diagnostics screen (BAB 12.1). Fields the session will provide later
+/// (DHT, port mapping, peer counts) are added with the session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetworkDiagnostics {
+    /// `torrent-core <version> / rqbit <version> @<rev>`.
+    pub engine_version: String,
+    pub sqlite_version: String,
+    /// SQLite is at least 3.54.1 (RUSTSEC-2026-0459).
+    pub sqlite_ok: bool,
+    /// Free bytes on the file system holding the data directory. `None` where the platform has
+    /// no check.
+    pub data_dir_free_bytes: Option<u64>,
+    /// Last network class reported by the platform. `None` until the first report.
+    pub network_state: Option<NetworkState>,
+}
+
+/// The engine facade. The session itself starts with the rest of the facade; for now this holds
+/// the configuration, the platform network state, and the redacted log buffer.
 #[derive(Debug)]
 pub struct TorrentEngine {
     data_dir: PathBuf,
     tls: TlsMode,
+    network: Mutex<Option<NetworkState>>,
+    logs: Mutex<RingLogger>,
+}
+
+/// Maps a poisoned lock to an internal error instead of panicking (HC-08).
+fn locked<T>(lock: &Mutex<T>) -> Result<MutexGuard<'_, T>, TorrentCoreError> {
+    lock.lock().map_err(|_| TorrentCoreError::Internal)
 }
 
 impl TorrentEngine {
@@ -113,6 +140,59 @@ impl TorrentEngine {
         Ok(Self {
             data_dir: config.data_dir,
             tls: config.tls,
+            network: Mutex::new(None),
+            logs: Mutex::new(RingLogger::new(DEFAULT_LOG_CAPACITY, true)),
+        })
+    }
+
+    /// Records the network class the platform reports (BAB 13.2). The wifi-only policy reads it.
+    pub fn notify_network_state(&self, state: NetworkState) -> Result<(), TorrentCoreError> {
+        *locked(&self.network)? = Some(state);
+        Ok(())
+    }
+
+    /// The last reported network class, or `None` before the first report.
+    pub fn network_state(&self) -> Result<Option<NetworkState>, TorrentCoreError> {
+        Ok(*locked(&self.network)?)
+    }
+
+    /// Whether transfers should be paused now under the wifi-only policy. Before the first
+    /// report nothing is paused, because the link is unknown.
+    pub fn is_paused_by_network_policy(&self, wifi_only: bool) -> Result<bool, TorrentCoreError> {
+        Ok(self
+            .network_state()?
+            .is_some_and(|state| paused_by_network_policy(wifi_only, state)))
+    }
+
+    /// Stores one log line. Secrets are removed before it is kept (BAB 12.2).
+    pub fn log_line(&self, line: &str) -> Result<(), TorrentCoreError> {
+        locked(&self.logs)?.push(line);
+        Ok(())
+    }
+
+    /// The newest `limit` redacted log lines, oldest first.
+    pub fn recent_logs(&self, limit: u32) -> Result<Vec<String>, TorrentCoreError> {
+        Ok(locked(&self.logs)?.recent(usize::try_from(limit).unwrap_or(usize::MAX)))
+    }
+
+    /// Empties the log buffer.
+    pub fn clear_logs(&self) -> Result<(), TorrentCoreError> {
+        locked(&self.logs)?.clear();
+        Ok(())
+    }
+
+    /// Diagnostics snapshot (BAB 12.1). A disk that cannot be checked gives `None` free bytes,
+    /// not an error.
+    pub fn get_network_diagnostics(&self) -> Result<NetworkDiagnostics, TorrentCoreError> {
+        std::fs::create_dir_all(&self.data_dir).map_err(|_| TorrentCoreError::Storage)?;
+        let data_dir_free_bytes = torrent_http::disk::available_bytes(&self.data_dir)
+            .map_err(|_| TorrentCoreError::Storage)?;
+        Ok(NetworkDiagnostics {
+            engine_version: self.engine_version(),
+            sqlite_version: torrent_db::linked_sqlite_version().to_owned(),
+            sqlite_ok: torrent_db::linked_sqlite_ok(),
+            data_dir_free_bytes,
+            network_state: self.network_state()?,
         })
     }
 
@@ -212,6 +292,55 @@ mod tests {
         assert!(!paused_by_network_policy(true, NetworkState::Wifi));
         assert!(!paused_by_network_policy(true, NetworkState::Ethernet));
         assert!(!paused_by_network_policy(false, NetworkState::Cellular));
+    }
+
+    fn engine_in_temp(name: &str) -> (TorrentEngine, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("alirin-core-{name}-{}", std::process::id()));
+        let engine = TorrentEngine::new(CoreConfig {
+            data_dir: dir.clone(),
+            tls: TlsMode::WebpkiRoots,
+        })
+        .unwrap();
+        (engine, dir)
+    }
+
+    #[test]
+    fn nothing_is_paused_before_the_first_network_report() {
+        let (engine, dir) = engine_in_temp("net-unknown");
+        assert_eq!(engine.network_state(), Ok(None));
+        assert_eq!(engine.is_paused_by_network_policy(true), Ok(false));
+        engine.notify_network_state(NetworkState::Cellular).unwrap();
+        assert_eq!(engine.is_paused_by_network_policy(true), Ok(true));
+        engine.notify_network_state(NetworkState::Wifi).unwrap();
+        assert_eq!(engine.is_paused_by_network_policy(true), Ok(false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn logs_are_redacted_and_clearable() {
+        let (engine, dir) = engine_in_temp("logs");
+        engine.log_line("Cookie: sid=abc").unwrap();
+        engine.log_line("fetch http://user:hunter2@t.example/a").unwrap();
+        assert_eq!(
+            engine.recent_logs(10).unwrap(),
+            vec![
+                "Cookie: [REDACTED]".to_owned(),
+                "fetch http://[REDACTED]:[REDACTED]@t.example/a".to_owned(),
+            ]
+        );
+        engine.clear_logs().unwrap();
+        assert!(engine.recent_logs(10).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn diagnostics_report_sqlite_and_engine() {
+        let (engine, dir) = engine_in_temp("diag");
+        let diag = engine.get_network_diagnostics().unwrap();
+        assert!(diag.sqlite_ok);
+        assert!(diag.engine_version.contains("rqbit 9.1.0 @088b5c98"));
+        assert_eq!(diag.network_state, None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

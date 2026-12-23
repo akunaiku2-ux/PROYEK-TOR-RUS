@@ -3362,7 +3362,9 @@ version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
  "torrent-db",
+ "torrent-diag",
  "torrent-engine",
+ "torrent-http",
 ]
 
 [[package]]
@@ -3380,6 +3382,8 @@ name = "torrent-diag"
 version = "0.1.0"
 dependencies = [
  "regex",
+ "tokio",
+ "torrent-http",
 ]
 
 [[package]]

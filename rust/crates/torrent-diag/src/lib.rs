@@ -2,7 +2,9 @@
 //!
 //! Every line passes through [`redact_sensitive`] before it is stored in [`RingLogger`], so a
 //! credential, a session token or a private passkey never reaches the buffer or a log file.
-//! Network probes (BAB 12.1) are wired in with the facade in a later step.
+//! Proxy probes (BAB 12.1) live in [`net_probe`].
+
+pub mod net_probe;
 
 use std::collections::VecDeque;
 use std::sync::LazyLock;
