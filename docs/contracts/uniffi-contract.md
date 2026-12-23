@@ -70,9 +70,15 @@
   Files over 10 MiB are refused. The unsafe read is the only `unsafe` in the crate (`fd_bridge.rs`).
 - Every exported call runs inside `catch_unwind`. A panic becomes `Internal` (9001).
 
-Not yet exported: HTTP downloads (`probe_http_url`, `enqueue_http_download`, `list_http_downloads`,
-`pause_http_download`, `resume_http_download`, `cancel_http_download`), cache cleaner
-(`get_storage_breakdown`, `evict_stream_cache_now`, `clear_cache_category`), tracker edits
+HTTP downloads are exported: `probe_http_url`, `enqueue_http_download`, `list_http_downloads`,
+`pause_http_download`, `resume_http_download`, `cancel_http_download`. Pause and resume work only for
+segmented downloads (a file of at least 2 MiB on a server that accepts ranges). Pause stops after the
+chunk in flight, so watch the state for `paused`. Other downloads run in one request and cannot pause.
+Resume checks the size and the strong ETag, and refuses a changed file. Custom headers are not
+supported yet. Downloads still running at shutdown are saved as `error` with their progress and can
+be resumed in the next session.
+
+Not yet exported: cache cleaner `clear_cache_category`, tracker edits
 (`add_tracker`, `remove_tracker`), external stream URLs (`open_stream` with `external`, `ttl_secs`,
 `revoke_stream_token`), and the peers, trackers, web seeds and speed history fields of `TorrentDetailRecord`.
 Not exported under the BAB name: `update_settings(patch)` is `import_settings(json)`, which applies a

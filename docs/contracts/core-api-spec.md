@@ -66,6 +66,7 @@ The session and library surface is now live. All calls are additive; no M0 name 
   `set_stream_cache_quota_bytes(bytes)` writes `stream_cache_quota_bytes`.
 - Streams: `open_stream(id, file_index) -> StreamSession` grants a loopback URL for one file, with pieces
   requested in order. `close_stream(session_id)` revokes it. Shutdown stops the stream server.
+- HTTP downloads: `probe_http_url`, `enqueue_http_download`, `list_http_downloads`, `pause_http_download`, `resume_http_download`, `cancel_http_download` (segmented only can pause; resume checks size and strong ETag; custom headers not yet supported).
 - Storage: `storage_status` (free bytes and the stream cache quota), `get_storage_breakdown` (adds the stream cache bytes in use; zero while the session is stopped), `evict_stream_cache_now` (runs the cache sweep, returns bytes freed; needs a running session). `clear_cache_category` is not implemented.
 - Network: `notify_network_state`, then `apply_network_policy` (async). With `wifi_only` on, a
   cellular or offline link pauses the torrents the policy paused, and they resume when the link
