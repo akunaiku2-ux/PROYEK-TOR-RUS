@@ -18,8 +18,10 @@ mod events;
 mod governor;
 mod library;
 mod settings;
+mod stream;
 
 pub use events::CoreEvent;
+pub use stream::StreamSession;
 pub use library::{
     PlaybackEntry, ProxyInfo, ProxyInput, ProxyProbe, RssFeedInfo, RssItemInfo, StorageStatus,
 };
@@ -169,6 +171,8 @@ pub struct TorrentEngine {
     proxy_passwords: Mutex<HashMap<String, String>>,
     /// Torrents the wifi-only policy paused, so they can be resumed later.
     policy_paused: Mutex<Vec<String>>,
+    /// Loopback server for playback URLs. Running only while the session runs.
+    stream_server: Mutex<Option<Arc<torrent_stream::StreamServer>>>,
 }
 
 impl std::fmt::Debug for TorrentEngine {
@@ -266,6 +270,7 @@ impl TorrentEngine {
             download_limits: Mutex::new(HashMap::new()),
             proxy_passwords: Mutex::new(HashMap::new()),
             policy_paused: Mutex::new(Vec::new()),
+            stream_server: Mutex::new(None),
         })
     }
 
@@ -292,7 +297,11 @@ impl TorrentEngine {
         })
         .await
         .map_err(|e| engine_err(&e))?;
+        let server = torrent_stream::StreamServer::start()
+            .await
+            .map_err(|_| TorrentCoreError::Network)?;
         *locked(&self.session)? = Some(Arc::new(engine));
+        *locked(&self.stream_server)? = Some(Arc::new(server));
         self.emit(CoreEvent::SessionStarted);
         Ok(())
     }
@@ -302,6 +311,7 @@ impl TorrentEngine {
         let session = locked(&self.session)?.take();
         if let Some(engine) = session {
             engine.shutdown().await;
+            *locked(&self.stream_server)? = None;
             locked(&self.policy_paused)?.clear();
             self.emit(CoreEvent::SessionStopped);
         }

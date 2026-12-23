@@ -3368,6 +3368,7 @@ dependencies = [
  "torrent-engine",
  "torrent-http",
  "torrent-rss",
+ "torrent-stream",
 ]
 
 [[package]]

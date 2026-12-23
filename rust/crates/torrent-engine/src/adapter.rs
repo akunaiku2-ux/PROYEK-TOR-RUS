@@ -537,6 +537,25 @@ impl Engine {
     /// Open file `file_index` of a torrent as a stream source. Waits for the initial check, so
     /// cached pieces are trusted only after they were verified. While the source lives, the file
     /// is warmed up (BAB 10.3). Dropping the last source of a torrent restores its priorities.
+    /// Name (last path component) and length of one file of a torrent. Metadata of a magnet
+    /// link that is still resolving gives `NotResolved`.
+    pub fn file_info(&self, hash: &str, file_index: usize) -> Result<(String, u64)> {
+        let handle = self.handle(hash)?;
+        let found = handle
+            .with_metadata(|m| {
+                m.file_infos.get(file_index).map(|f| {
+                    let name = f
+                        .relative_filename
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    (name, f.len)
+                })
+            })
+            .map_err(|_| EngineError::NotResolved(hash.to_owned()))?;
+        found.ok_or_else(|| EngineError::Engine(format!("no file {file_index}")))
+    }
+
     pub async fn open_file_source(
         &self,
         hash: &str,

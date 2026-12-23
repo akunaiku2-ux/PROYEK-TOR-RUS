@@ -20,7 +20,7 @@ const MAX_TEXT_BYTES: usize = 512;
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 /// A new id, unique within the process and across restarts (time plus a counter).
-fn new_id(prefix: &str) -> String {
+pub(crate) fn new_id(prefix: &str) -> String {
     let n = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     format!("{prefix}-{:x}-{:x}", now_ms(), n)
 }
