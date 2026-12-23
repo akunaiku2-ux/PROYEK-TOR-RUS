@@ -17,6 +17,7 @@ torrent-engine = { version = "0.1.0", path = "../torrent-engine" }
 torrent-http = { version = "0.1.0", path = "../torrent-http" }
 torrent-rss = { version = "0.1.0", path = "../torrent-rss" }
 torrent-stream = { version = "0.1.0", path = "../torrent-stream" }
+torrent-webseed = { version = "0.1.0", path = "../torrent-webseed" }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -44,15 +44,26 @@ The session and library surface is now live. All calls are additive; no M0 name 
   password is held for the session only and never written to the ledger.
 - Playback: `save_playback`, `continue_watching`, `clear_playback`.
 - RSS: `add_rss_feed`, `list_rss_feeds`, `set_rss_feed_enabled`, `remove_rss_feed`,
-  `list_rss_items`. Feeds are stored; polling is not part of this release.
+  `list_rss_items`, `poll_rss_feed_now(id) -> u32` (new items stored). A running session also polls due
+  feeds every 60 seconds (`poll_due_rss_feeds`). A feed is fetched through the SSRF guard with its ETag and
+  Last-Modified, at most 5 MiB and 20 seconds, and at most 200 items per poll. The first poll of a feed only
+  records its items and starts nothing. Later matches with `auto_mode = download` and `auto_start` add a
+  magnet when the item has an info hash. Items with only a `.torrent` link are recorded, not downloaded.
+  Failures are kept on the feed (`last_error`).
+- Streams: `open_stream(id, file_index) -> StreamSession` grants a loopback URL for one file, with pieces
+  requested in order. `close_stream(session_id)` revokes it. Shutdown stops the stream server.
 - Storage: `storage_status` (free bytes and the stream cache quota).
 - Network: `notify_network_state`, then `apply_network_policy` (async). With `wifi_only` on, a
   cellular or offline link pauses the torrents the policy paused, and they resume when the link
   returns. Torrents the user paused stay paused.
 - Events: `subscribe()` returns a broadcast receiver of `CoreEvent`. Lagging receivers skip old
-  events. Events carry ids and flags only.
+  events. Events carry ids and flags only. They are sent on change. There is no 200 ms snapshot ticker
+  in this release: progress is read with `list_torrents()`.
 - Logs: lines are redacted, kept in memory, and written to `data_dir/logs/alirin.log`, which
   rotates at 1 MiB and keeps three old files.
+- Platform (`torrent-ffi`): `add_torrent_from_fd(fd)` reads a detached `.torrent` descriptor (10 MiB cap).
+  The event listener is held weakly by the forwarding task and released by `shutdown`; see
+  `uniffi-contract.md`.
 - Not yet applied by the engine: `enable_pex`, `enable_lsd`, `enable_upnp`, `enable_utp`,
   `global_max_ul_bps`, `no_seed_default`, `webseed_enabled`, `default_run_mode`. They are stored
   and validated, so the UI can show them.

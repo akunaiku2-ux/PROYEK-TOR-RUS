@@ -17,6 +17,7 @@ use torrent_engine::adapter::{Engine, EngineConfig, EngineError};
 mod events;
 mod governor;
 mod library;
+mod rss_poll;
 mod settings;
 mod stream;
 

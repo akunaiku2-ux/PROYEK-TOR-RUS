@@ -3369,6 +3369,7 @@ dependencies = [
  "torrent-http",
  "torrent-rss",
  "torrent-stream",
+ "torrent-webseed",
 ]
 
 [[package]]

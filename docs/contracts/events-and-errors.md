@@ -14,12 +14,15 @@
 | 9001 | `Internal` | a panic was caught at the boundary, or a bug |
 
 ## Events
-`EngineEvent` is delivered through a throttled broadcaster (150–250 ms per torrent). M0 defines the
-enum only:
+`torrent-core` sends `CoreEvent` on a broadcast channel (`subscribe()`). The UniFFI layer forwards the same
+events as `AppEvent` to the platform listener. Events are sent when something changes. They carry ids and
+flags only, never file contents, tokens, paths or peer addresses.
 
-- `TorrentAdded { id: u64 }`
-- `TorrentProgress { id: u64, verified_bytes: u64, total_bytes: u64 }` (verified pieces only, HC-13)
-- `TorrentStateChanged { id: u64, state: TorrentState }`
-- `TorrentError { id: u64, code: u32 }`
+- `SessionStarted`, `SessionStopped`
+- `TorrentAdded { id }`, `TorrentRemoved { id }`, `TorrentPaused { id }`, `TorrentResumed { id }`
+- `NetworkStateChanged(state)`, `NetworkPolicyChanged { paused }`
+- `SettingChanged { key }`, `ProxyChanged`, `RssChanged`
 
-Events never carry file contents, tokens, or peer IP addresses.
+Not in this release: a throttled per-torrent progress stream (the M0 draft named `TorrentProgress`, a
+150–250 ms throttle, and `u64` ids). Progress is read with `list_torrents()` or `get_torrent(id)`. A subscriber
+that falls behind skips old events and should re-read state.

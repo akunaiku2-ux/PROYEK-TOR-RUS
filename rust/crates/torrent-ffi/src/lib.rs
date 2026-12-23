@@ -10,6 +10,13 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+mod fd_bridge;
+
+/// How often a running session checks for due RSS feeds (BAB 11). Each feed still waits for its
+/// own interval.
+const RSS_CHECK_INTERVAL: Duration = Duration::from_secs(60);
 
 use tokio::sync::broadcast::error::RecvError;
 
@@ -75,6 +82,11 @@ impl From<torrent_core::TorrentCoreError> for FfiError {
             torrent_core::TorrentCoreError::Internal => Self::Internal,
         }
     }
+}
+
+/// Takes the value out of a lock-protected slot.
+fn take_slot<T>(slot: &Mutex<Option<T>>) -> Result<Option<T>, FfiError> {
+    Ok(slot.lock().map_err(|_| FfiError::Internal)?.take())
 }
 
 /// Runs `f` and turns a panic into `FfiError::Internal`.
@@ -143,10 +155,15 @@ pub struct TorrentSummary {
 /// The engine handle held by the app. Methods take `&self`, so the handle is shared with `Arc`.
 #[derive(uniffi::Object)]
 pub struct TorrentEngine {
-    inner: torrent_core::TorrentEngine,
+    inner: Arc<torrent_core::TorrentEngine>,
     runtime: tokio::runtime::Runtime,
-    /// The task that forwards events to the platform listener. Replaced by each new listener.
-    listener: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// The platform listener, held strongly only here. The forwarding task holds a `Weak`, so
+    /// the task never keeps the platform object alive. `shutdown` takes and drops it (BAB 14.3).
+    listener: Mutex<Option<Arc<dyn EventListener>>>,
+    /// Forwards events to `listener`. Replaced by each new listener and aborted on shutdown.
+    listener_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Polls due RSS feeds while the session runs. Aborted on shutdown.
+    rss_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 /// Facade event for the platform. Ids and flags only.
@@ -169,6 +186,15 @@ pub enum AppEvent {
 #[uniffi::export(with_foreign)]
 pub trait EventListener: Send + Sync {
     fn on_event(&self, event: AppEvent);
+}
+
+/// A playback URL granted by the stream server. Revoke it with `close_stream`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StreamRecord {
+    pub session_id: String,
+    pub stream_url: String,
+    pub file_name: String,
+    pub total_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -380,6 +406,18 @@ fn ffi_summary(summary: torrent_core::TorrentSummary) -> TorrentSummary {
 
 #[uniffi::export]
 impl TorrentEngine {
+    /// Aborts the background tasks and drops the strong listener reference (BAB 14.3).
+    fn stop_background(&self) -> Result<(), FfiError> {
+        if let Some(task) = take_slot(&self.rss_task)? {
+            task.abort();
+        }
+        if let Some(task) = take_slot(&self.listener_task)? {
+            task.abort();
+        }
+        *self.listener.lock().map_err(|_| FfiError::Internal)? = None;
+        Ok(())
+    }
+
     /// Validates the configuration and creates the engine. The session is not started yet.
     #[uniffi::constructor]
     pub fn new(config: CoreConfig) -> Result<Arc<Self>, FfiError> {
@@ -393,9 +431,11 @@ impl TorrentEngine {
                 .build()
                 .map_err(|_| FfiError::Internal)?;
             Ok(Arc::new(Self {
-                inner,
+                inner: Arc::new(inner),
                 runtime,
                 listener: Mutex::new(None),
+                listener_task: Mutex::new(None),
+                rss_task: Mutex::new(None),
             }))
         })
     }
@@ -419,14 +459,33 @@ impl TorrentEngine {
         })
     }
 
-    /// Starts the download session. A second call does nothing.
+    /// Starts the download session. A second call does nothing. The RSS poll loop starts with
+    /// the session.
     pub fn start(&self) -> Result<(), FfiError> {
-        guard(|| Ok(self.runtime.block_on(self.inner.start())?))
+        guard(|| {
+            self.runtime.block_on(self.inner.start())?;
+            let mut slot = self.rss_task.lock().map_err(|_| FfiError::Internal)?;
+            if slot.is_none() {
+                let core = Arc::clone(&self.inner);
+                *slot = Some(self.runtime.spawn(async move {
+                    loop {
+                        // An error means no session or no feed is due. The loop keeps going.
+                        let _ = core.poll_due_rss_feeds().await;
+                        tokio::time::sleep(RSS_CHECK_INTERVAL).await;
+                    }
+                }));
+            }
+            Ok(())
+        })
     }
 
-    /// Stops the session. Safe to call when nothing runs.
+    /// Stops the session. Cancels the background tasks and releases the platform listener, so
+    /// the app sets it again after the next start. Safe to call when nothing runs.
     pub fn shutdown(&self) -> Result<(), FfiError> {
-        guard(|| Ok(self.runtime.block_on(self.inner.shutdown())?))
+        guard(|| {
+            self.stop_background()?;
+            Ok(self.runtime.block_on(self.inner.shutdown())?)
+        })
     }
 
     pub fn notify_network_state(&self, state: NetworkState) -> Result<(), FfiError> {
@@ -474,6 +533,39 @@ impl TorrentEngine {
     /// Adds a `.torrent` file given as bytes and returns the torrent id.
     pub fn add_torrent_bytes(&self, bytes: Vec<u8>) -> Result<String, FfiError> {
         guard(|| Ok(self.runtime.block_on(self.inner.add_torrent_bytes(bytes))?))
+    }
+
+    /// Adds a `.torrent` from a detached file descriptor (Android). The descriptor is closed
+    /// here, whatever the result. Files over 10 MiB are refused.
+    pub fn add_torrent_from_fd(&self, fd: i32) -> Result<String, FfiError> {
+        guard(|| {
+            let bytes =
+                fd_bridge::read_torrent_bytes_from_fd(fd, fd_bridge::MAX_TORRENT_FD_BYTES)?;
+            Ok(self.runtime.block_on(self.inner.add_torrent_bytes(bytes))?)
+        })
+    }
+
+    /// Polls one RSS feed now and returns how many new items were stored.
+    pub fn poll_rss_feed_now(&self, id: String) -> Result<u32, FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.poll_rss_feed_now(&id))?))
+    }
+
+    /// Grants a loopback playback URL for one file of a torrent. Pieces are requested in order.
+    pub fn open_stream(&self, id: String, file_index: u32) -> Result<StreamRecord, FfiError> {
+        guard(|| {
+            let session = self.runtime.block_on(self.inner.open_stream(&id, file_index))?;
+            Ok(StreamRecord {
+                session_id: session.session_id,
+                stream_url: session.stream_url,
+                file_name: session.file_name,
+                total_bytes: session.total_bytes,
+            })
+        })
+    }
+
+    /// Revokes every URL of one stream session.
+    pub fn close_stream(&self, session_id: String) -> Result<(), FfiError> {
+        guard(|| Ok(self.inner.close_stream(&session_id)?))
     }
 
     pub fn list_torrents(&self) -> Result<Vec<TorrentSummary>, FfiError> {
@@ -529,23 +621,31 @@ impl TorrentEngine {
         guard(|| Ok(self.inner.set_sequential_mode(&id, enabled)?))
     }
 
-    /// Replaces the event listener. Events are forwarded from a background task. Setting a new
-    /// listener stops the old one.
+    /// Replaces the event listener. Events are forwarded from a background task that holds only
+    /// a `Weak` reference. Setting a new listener stops the old one.
     pub fn set_event_listener(&self, listener: Arc<dyn EventListener>) -> Result<(), FfiError> {
         guard(|| {
+            let weak = Arc::downgrade(&listener);
             let mut rx = self.inner.subscribe();
             let task = self.runtime.spawn(async move {
                 loop {
                     match rx.recv().await {
-                        Ok(event) => listener.on_event(ffi_event(event)),
+                        Ok(event) => {
+                            // The platform object is gone once shutdown or a replacement drops it.
+                            let Some(listener) = weak.upgrade() else {
+                                break;
+                            };
+                            listener.on_event(ffi_event(event));
+                        }
                         // A slow listener misses old events. It keeps receiving new ones.
                         Err(RecvError::Lagged(_)) => continue,
                         Err(RecvError::Closed) => break,
                     }
                 }
             });
-            let mut slot = self.listener.lock().map_err(|_| FfiError::Internal)?;
-            if let Some(old) = slot.replace(task) {
+            *self.listener.lock().map_err(|_| FfiError::Internal)? = Some(listener);
+            let mut task_slot = self.listener_task.lock().map_err(|_| FfiError::Internal)?;
+            if let Some(old) = task_slot.replace(task) {
                 old.abort();
             }
             Ok(())
@@ -807,6 +907,35 @@ mod tests {
         let report = engine.self_check().expect("self check");
         assert!(report.ok);
         assert!(report.sqlite_ok);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    struct Probe;
+
+    impl EventListener for Probe {
+        fn on_event(&self, _event: AppEvent) {}
+    }
+
+    #[test]
+    fn shutdown_releases_the_platform_listener() {
+        let dir = std::env::temp_dir().join(format!("alirin-ffi-listener-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine = TorrentEngine::new(config(dir.to_str().unwrap())).unwrap();
+        let listener: Arc<dyn EventListener> = Arc::new(Probe);
+        let weak = Arc::downgrade(&listener);
+        engine.set_event_listener(listener).unwrap();
+        assert!(weak.upgrade().is_some());
+        engine.shutdown().unwrap();
+        assert!(weak.upgrade().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_negative_descriptor_is_refused_before_the_session() {
+        let dir = std::env::temp_dir().join(format!("alirin-ffi-fd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine = TorrentEngine::new(config(dir.to_str().unwrap())).unwrap();
+        assert_eq!(engine.add_torrent_from_fd(-1), Err(FfiError::InvalidInput));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
