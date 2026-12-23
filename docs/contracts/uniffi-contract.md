@@ -17,4 +17,20 @@
 - Raw file descriptors: accepted only as `i32` on Unix, wrapped in an owning type that closes exactly once.
 - Records use `u64` for byte counts and `u32` for indices.
 
-M0 scaffold exports only `core_version() -> String` (no UniFFI type yet); the full surface is M3.
+## Surface (M3, maps the facade in `torrent-core`)
+
+- `core_version() -> String`
+- `object TorrentEngine`: constructor `new(config: CoreConfig) -> Result<Arc<TorrentEngine>, FfiError>`; methods
+  `engine_version()`, `self_check() -> SelfCheckReport`, `notify_network_state(NetworkState)`,
+  `network_state() -> Option<NetworkState>`, `is_paused_by_network_policy(wifi_only)`, `log_line(line)`,
+  `recent_logs(limit: u32) -> Vec<String>`, `clear_logs()`, `get_network_diagnostics() -> NetworkDiagnostics`.
+- Records: `CoreConfig { data_dir: String, tls: TlsMode }`, `SelfCheckReport`, `NetworkDiagnostics`.
+- Enums: `TlsMode`, `NetworkState`.
+- `FfiError` is a flat error. Its message starts with the stable code, for example `1001 invalid configuration`.
+
+Not yet exported (the facade does not have them): session methods, streams, RSS, storage, the event
+bus (`Weak` listener), and the raw file descriptor helper.
+
+Deviation from `events-and-errors.md`: `get_redacted_logs` is `recent_logs` and returns `Vec<String>`,
+not `Vec<LogEntry>`. Needs a contract change issue before a consumer depends on it.
+
