@@ -756,8 +756,12 @@ mod tests {
         assert!(report.ok());
         assert!(report.sqlite_ok);
         assert!(report.engine_version.contains("rqbit 9.1.0 @088b5c98"));
-        // The probe file is removed again.
-        let leftovers = std::fs::read_dir(&dir).unwrap().count();
+        // The probe file is removed again. The ledger files are not probes.
+        let leftovers = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".alirin-self-check"))
+            .count();
         assert_eq!(leftovers, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
