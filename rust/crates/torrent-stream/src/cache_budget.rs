@@ -198,6 +198,14 @@ impl CacheBudget {
         self.entries.values()
     }
 
+    /// Verified bytes of every entry together.
+    pub fn used_bytes(&self) -> u64 {
+        self.entries
+            .values()
+            .map(|e| e.bytes)
+            .fold(0_u64, u64::saturating_add)
+    }
+
     /// Forget an entry after its files were removed. Returns the removed entry.
     pub fn remove(&mut self, id: &str) -> Option<Entry> {
         self.entries.remove(id)

@@ -770,6 +770,14 @@ impl Engine {
     /// above the quota (BAB 10.4). Files with an open stream are never removed. Each removed
     /// torrent leaves the session, the disk, and the ledger, and its cache rows go with it.
     /// Returns the info hashes of the removed torrents.
+    /// Verified bytes held by the stream cache. Zero when the cache is off.
+    pub fn stream_cache_used_bytes(&self) -> u64 {
+        self.book
+            .budget()
+            .map(|budget| lock_budget(budget).used_bytes())
+            .unwrap_or(0)
+    }
+
     pub async fn sweep_stream_cache(&self) -> Result<Vec<String>> {
         let (Some(budget), Some(cfg)) = (self.book.budget(), self.stream_cfg.as_ref()) else {
             return Ok(Vec::new());

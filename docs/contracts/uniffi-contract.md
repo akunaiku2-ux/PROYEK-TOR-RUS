@@ -47,7 +47,7 @@
   - RSS: `add_rss_feed(...)`, `list_rss_feeds()`, `set_rss_feed_enabled(id, enabled)`,
     `remove_rss_feed(id)`, `list_rss_items(feed_id, limit)`, `poll_rss_feed_now(id) -> u32`.
     A running session also polls due feeds every 60 seconds (see below).
-  - Storage: `storage_status() -> StorageRecord`.
+  - Storage: `storage_status() -> StorageRecord`, `get_storage_breakdown() -> StorageBreakdownRecord` (adds the stream cache bytes in use), `evict_stream_cache_now() -> u64` (bytes freed).
   - Logs: `log_line(line)`, `recent_logs(limit)`, `clear_logs()`.
   - Events: `set_event_listener(Arc<dyn EventListener>)`.
 - `callback interface EventListener { on_event(AppEvent) }`, with `AppEvent` mirroring `CoreEvent`.

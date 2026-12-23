@@ -28,7 +28,8 @@ pub use control::{
 };
 pub use events::CoreEvent;
 pub use library::{
-    PlaybackEntry, ProxyInfo, ProxyInput, ProxyProbe, RssFeedInfo, RssItemInfo, StorageStatus,
+    PlaybackEntry, ProxyInfo, ProxyInput, ProxyProbe, RssFeedInfo, RssItemInfo, StorageBreakdown,
+    StorageStatus,
 };
 pub use stream::StreamSession;
 
@@ -343,6 +344,33 @@ impl TorrentEngine {
             .ok()
             .filter(|p| *p > 0)
             .map(|p| SocketAddr::from(([0, 0, 0, 0], p))))
+    }
+
+    /// Disk and cache use for the storage screen (BAB 13.3). The cache figure is zero while the
+    /// session is stopped.
+    pub fn get_storage_breakdown(&self) -> Result<StorageBreakdown, TorrentCoreError> {
+        let status = self.storage_status()?;
+        let used = match locked(&self.session)?.clone() {
+            Some(session) => session.stream_cache_used_bytes(),
+            None => 0,
+        };
+        Ok(StorageBreakdown {
+            data_dir_free_bytes: status.data_dir_free_bytes,
+            stream_cache_quota_bytes: status.stream_cache_quota_bytes,
+            stream_cache_used_bytes: used,
+        })
+    }
+
+    /// Runs the stream cache sweep now (BAB 13.3). Only stream-only files past their grace
+    /// period or over the quota are removed. Returns the bytes freed. Needs a running session.
+    pub async fn evict_stream_cache_now(&self) -> Result<u64, TorrentCoreError> {
+        let session = self.session()?;
+        let before = session.stream_cache_used_bytes();
+        session
+            .sweep_stream_cache()
+            .await
+            .map_err(|e| engine_err(&e))?;
+        Ok(before.saturating_sub(session.stream_cache_used_bytes()))
     }
 
     fn session(&self) -> Result<Arc<Engine>, TorrentCoreError> {
@@ -971,6 +999,28 @@ mod tests {
         let zero_port = ProxyInput { port: 0, ..base };
         assert_eq!(engine.add_proxy(zero_port).unwrap_err().code(), 2001);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn storage_breakdown_has_no_cache_use_without_a_session() {
+        let (engine, dir) = engine_in_temp("storage-breakdown");
+        let status = engine.storage_status().unwrap();
+        let breakdown = engine.get_storage_breakdown().unwrap();
+        assert_eq!(breakdown.stream_cache_used_bytes, 0);
+        assert_eq!(
+            breakdown.stream_cache_quota_bytes,
+            status.stream_cache_quota_bytes
+        );
+        assert_eq!(breakdown.data_dir_free_bytes, status.data_dir_free_bytes);
+        drop(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn evict_needs_a_running_session() {
+        let (engine, dir) = engine_in_temp("evict-stopped");
+        let result = engine.evict_stream_cache_now().await;
+        assert!(matches!(result, Err(TorrentCoreError::NotStarted)));
+        drop(dir);
     }
 
     #[test]

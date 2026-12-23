@@ -113,6 +113,15 @@ pub struct RssItemInfo {
     pub seen_at_ms: i64,
 }
 
+/// Storage use for the storage screen (BAB 13.3). `stream_cache_used_bytes` is zero while the
+/// session is stopped, because the cache budget lives in the running session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StorageBreakdown {
+    pub data_dir_free_bytes: Option<u64>,
+    pub stream_cache_quota_bytes: u64,
+    pub stream_cache_used_bytes: u64,
+}
+
 /// Disk and cache figures for the storage screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StorageStatus {

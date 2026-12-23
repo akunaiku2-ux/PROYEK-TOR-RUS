@@ -348,6 +348,13 @@ pub struct StorageRecord {
     pub stream_cache_quota_bytes: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct StorageBreakdownRecord {
+    pub data_dir_free_bytes: Option<u64>,
+    pub stream_cache_quota_bytes: u64,
+    pub stream_cache_used_bytes: u64,
+}
+
 fn ffi_event(event: torrent_core::CoreEvent) -> AppEvent {
     use torrent_core::CoreEvent as Core;
     match event {
@@ -1102,6 +1109,22 @@ impl TorrentEngine {
                 .map(ffi_item)
                 .collect())
         })
+    }
+
+    pub fn get_storage_breakdown(&self) -> Result<StorageBreakdownRecord, FfiError> {
+        guard(|| {
+            let b = self.inner.get_storage_breakdown()?;
+            Ok(StorageBreakdownRecord {
+                data_dir_free_bytes: b.data_dir_free_bytes,
+                stream_cache_quota_bytes: b.stream_cache_quota_bytes,
+                stream_cache_used_bytes: b.stream_cache_used_bytes,
+            })
+        })
+    }
+
+    /// Runs the stream cache sweep now. Returns the bytes freed.
+    pub fn evict_stream_cache_now(&self) -> Result<u64, FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.evict_stream_cache_now())?))
     }
 
     pub fn storage_status(&self) -> Result<StorageRecord, FfiError> {
