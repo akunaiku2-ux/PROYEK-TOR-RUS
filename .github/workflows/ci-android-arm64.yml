@@ -201,7 +201,17 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > /tmp/release.jks
+            # Tolerate copy/paste artefacts: strip all whitespace (incl. Windows CRLF)
+            # and a leading UTF-8 BOM, then decode. Value must still be pure base64.
+            CLEAN_B64=$(printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | sed 's/^\xef\xbb\xbf//')
+            if ! printf '%s' "$CLEAN_B64" | base64 -d > /tmp/release.jks 2>/tmp/b64err; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 is not valid base64 ($(cat /tmp/b64err)). Edit the repo secret and paste ONLY the single long base64 line (section [1] of keystore/nilai-secrets.txt), nothing else."
+              exit 1
+            fi
+            if [ "$(stat -c%s /tmp/release.jks)" -lt 256 ]; then
+              echo "::error::Decoded keystore is too small - the secret value looks truncated. Re-paste the full base64 line."
+              exit 1
+            fi
             echo "has_keystore=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_keystore=false" >> "$GITHUB_OUTPUT"
