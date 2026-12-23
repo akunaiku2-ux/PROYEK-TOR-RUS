@@ -182,6 +182,18 @@ jobs:
             echo "::error::GL! $(echo "$l" | head -c 300)"
           done
 
+      - name: Smoke-compile release variant (M4 real gateway + generated bindings)
+        run: |
+          set -o pipefail
+          ./app-android/gradlew -p app-android :app:compileReleaseKotlin 2>&1 | tee /tmp/relc.log
+
+      - name: Annotate release-compile failures
+        if: failure()
+        run: |
+          grep -E "^e: |error: |Unresolved" /tmp/relc.log 2>/dev/null | sort -u | head -10 | while IFS= read -r l; do
+            echo "::error::RC! $(echo "$l" | head -c 300)"
+          done
+
       - name: Decode release keystore (if GitHub Secret exists)
         id: keystore
         env:
