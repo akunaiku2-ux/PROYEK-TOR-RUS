@@ -281,7 +281,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("alirin-ffi-{}", std::process::id()));
         let engine = TorrentEngine::new(config(&dir.to_string_lossy())).expect("engine");
         assert_eq!(engine.network_state(), Ok(None));
-        engine.notify_network_state(NetworkState::Cellular).expect("notify");
+        engine
+            .notify_network_state(NetworkState::Cellular)
+            .expect("notify");
         assert_eq!(engine.is_paused_by_network_policy(true), Ok(true));
         engine.log_line("Cookie: sid=abc".to_owned()).expect("log");
         assert_eq!(
