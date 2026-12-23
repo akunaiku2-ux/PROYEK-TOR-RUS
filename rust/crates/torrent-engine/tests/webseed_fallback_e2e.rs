@@ -7,6 +7,7 @@
 #![cfg(all(feature = "loopback-test", rqbit_patched))]
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use sha1::{Digest, Sha1};
@@ -66,6 +67,9 @@ fn torrent(data: &[u8], url: &str) -> Vec<u8> {
     out
 }
 
+/// Requests the mock server has answered. Zero means the fallback never reached it.
+static HITS: AtomicUsize = AtomicUsize::new(0);
+
 /// The `bytes=s-e` range of a request, when it has one.
 fn requested_range(head: &str) -> Option<(usize, usize)> {
     let value = head.lines().find_map(|line| {
@@ -91,6 +95,7 @@ async fn answer(mut sock: tokio::net::TcpStream, data: Vec<u8>) {
             return;
         }
     }
+    HITS.fetch_add(1, Ordering::SeqCst);
     let head = String::from_utf8_lossy(&head).into_owned();
     let last = data.len() - 1;
     let (status, start, end) = match requested_range(&head) {
@@ -105,9 +110,15 @@ async fn answer(mut sock: tokio::net::TcpStream, data: Vec<u8>) {
     };
     let mut response = format!("HTTP/1.1 {status}\r\n");
     if status.starts_with("206") {
-        response.push_str(&format!("Content-Range: bytes {start}-{end}/{}\r\n", data.len()));
+        response.push_str(&format!(
+            "Content-Range: bytes {start}-{end}/{}\r\n",
+            data.len()
+        ));
     }
-    response.push_str(&format!("Content-Length: {}\r\nConnection: close\r\n\r\n", body.len()));
+    response.push_str(&format!(
+        "Content-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    ));
     let _ = sock.write_all(response.as_bytes()).await;
     let _ = sock.write_all(body).await;
     let _ = sock.shutdown().await;
@@ -162,7 +173,8 @@ async fn engine_completes_a_torrent_from_its_url_list_web_seed() {
         }
         assert!(
             start.elapsed() < Duration::from_secs(120),
-            "timed out waiting for the web seed fallback, last: {progress:?}"
+            "timed out waiting for the web seed fallback, last: {progress:?}, mock hits: {}",
+            HITS.load(Ordering::SeqCst)
         );
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
