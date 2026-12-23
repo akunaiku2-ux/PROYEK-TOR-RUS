@@ -4,6 +4,7 @@
 //! `axum` or `hyper` type may appear in them (BAB 13).
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -269,7 +270,8 @@ impl TorrentEngine {
     }
 
     /// Starts the download session under `data_dir/downloads`. Calling it again while a session
-    /// runs does nothing. Incoming connections and DHT are off for now (see the facade notes).
+    /// runs does nothing. The settings `enable_dht`, `listen_port` and `mse_mode` are read here,
+    /// so a change applies at the next start. `listen_port` `0` means no incoming listener.
     pub async fn start(&self) -> Result<(), TorrentCoreError> {
         if locked(&self.session)?.is_some() {
             return Ok(());
@@ -278,11 +280,13 @@ impl TorrentEngine {
         std::fs::create_dir_all(&downloads).map_err(|_| TorrentCoreError::Storage)?;
         let mse = settings::mse_mode(&self.db)?;
         let proxy = self.active_proxy()?;
+        let dht = settings::bool_setting(&self.db, "enable_dht")?;
+        let listen = self.listen_addr()?;
         let engine = Engine::start(EngineConfig {
             output_dir: downloads,
             mse,
-            listen: None,
-            dht: false,
+            listen,
+            dht,
             proxy,
             stream: None,
         })
@@ -302,6 +306,15 @@ impl TorrentEngine {
             self.emit(CoreEvent::SessionStopped);
         }
         Ok(())
+    }
+
+    /// The incoming listener address from `listen_port`. `None` when the port is `0`.
+    fn listen_addr(&self) -> Result<Option<SocketAddr>, TorrentCoreError> {
+        let port = settings::int_setting(&self.db, "listen_port")?;
+        Ok(u16::try_from(port)
+            .ok()
+            .filter(|p| *p > 0)
+            .map(|p| SocketAddr::from(([0, 0, 0, 0], p))))
     }
 
     fn session(&self) -> Result<Arc<Engine>, TorrentCoreError> {
@@ -755,6 +768,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn started_session_lists_nothing_and_rejects_bad_input() {
         let (engine, dir) = engine_in_temp("session");
+        // Keep the test off the public DHT network.
+        engine.set_setting("enable_dht", serde_json::json!(false)).unwrap();
         engine.start().await.unwrap();
         engine.start().await.unwrap();
         assert_eq!(engine.list_torrents(), Ok(Vec::new()));

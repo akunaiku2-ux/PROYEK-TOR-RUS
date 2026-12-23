@@ -780,6 +780,9 @@ mod tests {
     fn torrent_calls_before_start_report_code_1003() {
         let dir = std::env::temp_dir().join(format!("alirin-ffi-start-{}", std::process::id()));
         let engine = TorrentEngine::new(config(&dir.to_string_lossy())).expect("engine");
+        engine
+            .set_setting_json("enable_dht".to_owned(), "false".to_owned())
+            .expect("dht off for the test");
         let Err(err) = engine.list_torrents() else {
             panic!("expected an error before start");
         };
