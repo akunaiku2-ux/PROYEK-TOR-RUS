@@ -124,9 +124,7 @@ async fn run_http(
     resume: Option<Resume>,
     pause: PauseFlag,
 ) {
-    let start = resume
-        .as_ref()
-        .map_or(0, |r| progress_bytes(&r.segments));
+    let start = resume.as_ref().map_or(0, |r| progress_bytes(&r.segments));
     let start = i64::try_from(start).unwrap_or(i64::MAX);
     record(&db, &id, "downloading", None, start);
     let result =
@@ -139,12 +137,7 @@ async fn run_http(
                 .and_then(|r| r.total_bytes)
                 .unwrap_or(0);
             if let Some(name) = path.file_name() {
-                let _ = downloads::set_file_name(
-                    &db,
-                    &id,
-                    &name.to_string_lossy(),
-                    now_ms(),
-                );
+                let _ = downloads::set_file_name(&db, &id, &name.to_string_lossy(), now_ms());
             }
             record(&db, &id, "completed", None, total);
         }
@@ -161,12 +154,7 @@ async fn run_http(
                 file_name: &probe.file_name,
             };
             let _ = downloads::set_probe(&db, &id, &fields, now_ms());
-            let _ = downloads::set_part_path(
-                &db,
-                &id,
-                &part.to_string_lossy(),
-                now_ms(),
-            );
+            let _ = downloads::set_part_path(&db, &id, &part.to_string_lossy(), now_ms());
             let rows: Vec<SegmentRow> = segments
                 .iter()
                 .enumerate()
@@ -355,7 +343,8 @@ impl TorrentEngine {
                 segments,
             })
         };
-        let connections = usize::try_from(row.connections).map_err(|_| TorrentCoreError::Internal)?;
+        let connections =
+            usize::try_from(row.connections).map_err(|_| TorrentCoreError::Internal)?;
         self.spawn_http(
             id.to_owned(),
             row.url,
@@ -432,15 +421,12 @@ mod tests {
     use crate::{CoreConfig, TlsMode};
 
     fn engine(name: &str) -> TorrentEngine {
-        let dir = std::env::temp_dir().join(format!(
-            "alirin-http-{name}-{}",
-            std::process::id()
-        ));
-        TorrentEngine::new(CoreConfig {
+        let dir = std::env::temp_dir().join(format!("alirin-http-{name}-{}", std::process::id()));
+        let config = CoreConfig {
             data_dir: dir,
             tls: TlsMode::WebpkiRoots,
-        })
-        .unwrap()
+        };
+        TorrentEngine::new(config).unwrap()
     }
 
     fn request(url: &str) -> HttpDownloadRequest {
@@ -477,26 +463,17 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn enqueue_refuses_bad_input_before_it_starts() {
         let engine = engine("validate");
-        let bad_scheme = engine.enqueue_http_download(request("ftp://a.test/f")).await;
-        assert!(matches!(bad_scheme, Err(TorrentCoreError::InvalidInput(_))));
         let mut zero = request("https://a.test/f");
         zero.connections = 0;
-        assert!(matches!(
-            engine.enqueue_http_download(zero).await,
-            Err(TorrentCoreError::InvalidInput(_))
-        ));
         let mut bad_hash = request("https://a.test/f");
         bad_hash.expected_sha256 = Some("xyz".to_owned());
-        assert!(matches!(
-            engine.enqueue_http_download(bad_hash).await,
-            Err(TorrentCoreError::InvalidInput(_))
-        ));
         let mut relative = request("https://a.test/f");
         relative.save_dir = Some("downloads".to_owned());
-        assert!(matches!(
-            engine.enqueue_http_download(relative).await,
-            Err(TorrentCoreError::InvalidInput(_))
-        ));
+        let cases = [request("ftp://a.test/f"), zero, bad_hash, relative];
+        for case in cases {
+            let result = engine.enqueue_http_download(case).await;
+            assert!(matches!(result, Err(TorrentCoreError::InvalidInput(_))));
+        }
         assert!(engine.list_http_downloads().unwrap().is_empty());
     }
 
