@@ -320,7 +320,9 @@ mod tests {
     fn logs_are_redacted_and_clearable() {
         let (engine, dir) = engine_in_temp("logs");
         engine.log_line("Cookie: sid=abc").unwrap();
-        engine.log_line("fetch http://user:hunter2@t.example/a").unwrap();
+        engine
+            .log_line("fetch http://user:hunter2@t.example/a")
+            .unwrap();
         assert_eq!(
             engine.recent_logs(10).unwrap(),
             vec![

@@ -118,9 +118,15 @@ async fn socks5(
 
     // Offer "no authentication", plus "username/password" when credentials were given.
     if auth.is_some() {
-        stream.write_all(&[SOCKS_VERSION, 2, 0x00, 0x02]).await.map_err(io_err)?;
+        stream
+            .write_all(&[SOCKS_VERSION, 2, 0x00, 0x02])
+            .await
+            .map_err(io_err)?;
     } else {
-        stream.write_all(&[SOCKS_VERSION, 1, 0x00]).await.map_err(io_err)?;
+        stream
+            .write_all(&[SOCKS_VERSION, 1, 0x00])
+            .await
+            .map_err(io_err)?;
     }
     let mut method = [0u8; 2];
     stream.read_exact(&mut method).await.map_err(io_err)?;

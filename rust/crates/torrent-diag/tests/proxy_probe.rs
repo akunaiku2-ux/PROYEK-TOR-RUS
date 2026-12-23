@@ -152,7 +152,9 @@ async fn socks5_login_with_right_credentials_succeeds() {
 async fn socks5_login_with_wrong_credentials_is_auth_failed() {
     let port = socks_server(Socks::Login).await;
     let proxy = socks(port, login("alice", "wrong"));
-    let err = probe(&proxy, "tracker.example", 443, LIMIT).await.unwrap_err();
+    let err = probe(&proxy, "tracker.example", 443, LIMIT)
+        .await
+        .unwrap_err();
     assert_eq!(err, ProbeError::AuthFailed);
 }
 
@@ -202,7 +204,9 @@ async fn http_connect_407_is_auth_failed() {
         port,
         auth: login("alice", "secret"),
     };
-    let err = probe(&proxy, "tracker.example", 443, LIMIT).await.unwrap_err();
+    let err = probe(&proxy, "tracker.example", 443, LIMIT)
+        .await
+        .unwrap_err();
     assert_eq!(err, ProbeError::AuthFailed);
 }
 
