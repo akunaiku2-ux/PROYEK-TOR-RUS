@@ -60,6 +60,10 @@ The session and library surface is now live. All calls are additive; no M0 name 
   (the global download cap still applies, and the smaller cap wins), and `keep_streamed_file(id, target_dir)`
   (for the whole torrent, not one file). Share rules and file priorities last for the session.
   `list_torrents` keeps its signature. The filter is `list_torrents_filtered`.
+- Piece map: `get_piece_map_for_file(id, file_index, max_buckets)` groups the file's pieces into at most
+  `max_buckets` buckets (4096 at most): `0` none there, `1` some, `2` all. Needs resolved metadata.
+- Platform: `on_app_foreground(is_foreground)`. In the background, RSS feeds poll at twice their interval.
+  `set_stream_cache_quota_bytes(bytes)` writes `stream_cache_quota_bytes`.
 - Streams: `open_stream(id, file_index) -> StreamSession` grants a loopback URL for one file, with pieces
   requested in order. `close_stream(session_id)` revokes it. Shutdown stops the stream server.
 - Storage: `storage_status` (free bytes and the stream cache quota).

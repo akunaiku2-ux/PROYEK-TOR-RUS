@@ -33,7 +33,9 @@
     takes exactly one of `magnet`, `torrent_bytes`, `torrent_path`. `list_torrents_filtered(TorrentListFilterRecord)`,
     `get_torrent_detail(id) -> TorrentDetailRecord`, `recheck_torrent(id)`, `force_reannounce(id)`,
     `set_file_priority(id, file_index, FilePriority)`, `set_share_limits(id, ratio?, seed_time_secs?, no_seed)`,
-    `set_torrent_speed_limits(id, max_dl_bps?, max_ul_bps?)`, `keep_streamed_file(id, target_dir?)`.
+    `set_torrent_speed_limits(id, max_dl_bps?, max_ul_bps?)`, `keep_streamed_file(id, target_dir?)`,
+    `get_piece_map_for_file(id, file_index, max_buckets) -> FilePieceMapRecord`.
+  - Platform: `on_app_foreground(is_foreground)`, `set_stream_cache_quota_bytes(bytes)`.
     `recheck_torrent` and `force_reannounce` both re-add the torrent with its files kept, because the
     engine has no separate verify or announce call.
   - Streams: `open_stream(id, file_index: u32) -> StreamRecord`, `close_stream(session_id)`.
@@ -68,11 +70,14 @@
   Files over 10 MiB are refused. The unsafe read is the only `unsafe` in the crate (`fd_bridge.rs`).
 - Every exported call runs inside `catch_unwind`. A panic becomes `Internal` (9001).
 
-Not yet exported (M4 or later): HTTP downloads (`probe_http_url`, `enqueue_http_download`, pause, resume,
-cancel), cache cleaner (`get_storage_breakdown`, `set_stream_cache_quota_bytes`, `evict_stream_cache_now`,
-`clear_cache_category`), tracker edits (`add_tracker`, `remove_tracker`), piece maps
-(`get_piece_map_for_file`), `on_app_foreground`, and the peers, trackers, web seeds and speed history fields of `TorrentDetailRecord`. External stream URLs
-(`open_stream` with `external`, `revoke_stream_token`) are not exported either.
+Not yet exported: HTTP downloads (`probe_http_url`, `enqueue_http_download`, `list_http_downloads`,
+`pause_http_download`, `resume_http_download`, `cancel_http_download`), cache cleaner
+(`get_storage_breakdown`, `evict_stream_cache_now`, `clear_cache_category`), tracker edits
+(`add_tracker`, `remove_tracker`), external stream URLs (`open_stream` with `external`, `ttl_secs`,
+`revoke_stream_token`), and the peers, trackers, web seeds and speed history fields of `TorrentDetailRecord`.
+Not exported under the BAB name: `update_settings(patch)` is `import_settings(json)`, which applies a
+partial object and is all or nothing. `subscribe_events` is `set_event_listener`, a callback, because
+the FFI cannot hand out a broadcast receiver.
 Tracker edits wait for an engine call that reads the current tracker list. Share limits and file priority
 are per session. They are not stored in the ledger yet.
 
