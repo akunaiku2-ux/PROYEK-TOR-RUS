@@ -43,7 +43,10 @@ pub fn magnet_trackers(uri: &str) -> Vec<String> {
 /// The trackers of a `.torrent` file: `announce` first, then every tier of `announce-list`.
 /// Empty when the bytes do not parse as a torrent dictionary.
 pub fn torrent_trackers(bytes: &[u8]) -> Vec<String> {
-    let mut reader = Reader { data: bytes, pos: 0 };
+    let mut reader = Reader {
+        data: bytes,
+        pos: 0,
+    };
     let Some(Value::Dict(top)) = reader.value(0) else {
         return Vec::new();
     };
