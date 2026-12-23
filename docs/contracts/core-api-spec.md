@@ -11,7 +11,7 @@ breaking change: open an Issue labelled `handoff:core-to-ui` + `contract-change`
 | `torrent-ffi` | UniFFI surface mirroring `torrent-core` (see `uniffi-contract.md`) | `app-android/` |
 | others | internal to `torrent-core` | none |
 
-## v0.1.0 facade (signatures fixed; bodies are stubs until M3)
+## v0.1.0 facade (signatures fixed; bodies implemented in M3, see below)
 
 ```rust
 pub struct CoreConfig { pub data_dir: std::path::PathBuf, pub tls: TlsMode }
@@ -25,6 +25,37 @@ impl TorrentEngine {
 
 At M0 `TorrentEngine::new` only validates the config and returns a typed error for
 `TlsMode::PlatformVerifier` (not yet supported). No function panics.
+
+## M3 additions (additive, v0.1.x)
+
+The session and library surface is now live. All calls are additive; no M0 name changed.
+
+- Session: `start`, `shutdown` (async). Torrent calls before `start` return error 1003 `NotStarted`.
+- Torrents: `add_magnet`, `add_torrent_bytes`, `list_torrents`, `get_torrent`, `pause_torrent`,
+  `resume_torrent`, `remove_torrent`, `pause_all`, `resume_all`, `set_torrent_download_limit`,
+  `set_sequential_mode`. Ids are 40 lowercase hex digits (the info hash).
+- Settings: `get_setting`, `set_setting`, `list_settings`, `export_settings`, `import_settings`.
+  Every key and value is checked against its type and range. Import is all or nothing.
+  Settings that the engine reads at `start` (`enable_dht`, `listen_port`, `mse_mode`) apply at the
+  next start. `listen_port` `0` means no incoming listener.
+- Limits: the global `global_max_dl_bps` and the per-torrent cap both apply; the smaller wins.
+  `max_concurrent_torrents` caps running torrents. A new torrent over the cap is added paused.
+- Proxies: `add_proxy`, `list_proxies`, `remove_proxy`, `set_active_proxy`, `probe_proxy`. A
+  password is held for the session only and never written to the ledger.
+- Playback: `save_playback`, `continue_watching`, `clear_playback`.
+- RSS: `add_rss_feed`, `list_rss_feeds`, `set_rss_feed_enabled`, `remove_rss_feed`,
+  `list_rss_items`. Feeds are stored; polling is not part of this release.
+- Storage: `storage_status` (free bytes and the stream cache quota).
+- Network: `notify_network_state`, then `apply_network_policy` (async). With `wifi_only` on, a
+  cellular or offline link pauses the torrents the policy paused, and they resume when the link
+  returns. Torrents the user paused stay paused.
+- Events: `subscribe()` returns a broadcast receiver of `CoreEvent`. Lagging receivers skip old
+  events. Events carry ids and flags only.
+- Logs: lines are redacted, kept in memory, and written to `data_dir/logs/alirin.log`, which
+  rotates at 1 MiB and keeps three old files.
+- Not yet applied by the engine: `enable_pex`, `enable_lsd`, `enable_upnp`, `enable_utp`,
+  `global_max_ul_bps`, `no_seed_default`, `webseed_enabled`, `default_run_mode`. They are stored
+  and validated, so the UI can show them.
 
 ## Rules
 - No type from `librqbit`, `rusqlite`, `reqwest`, `axum`, or `hyper` appears in these signatures (BAB 13).

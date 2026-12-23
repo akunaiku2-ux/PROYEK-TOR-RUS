@@ -769,7 +769,9 @@ mod tests {
     async fn started_session_lists_nothing_and_rejects_bad_input() {
         let (engine, dir) = engine_in_temp("session");
         // Keep the test off the public DHT network.
-        engine.set_setting("enable_dht", serde_json::json!(false)).unwrap();
+        engine
+            .set_setting("enable_dht", serde_json::json!(false))
+            .unwrap();
         engine.start().await.unwrap();
         engine.start().await.unwrap();
         assert_eq!(engine.list_torrents(), Ok(Vec::new()));
