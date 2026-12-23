@@ -403,12 +403,17 @@ mod tests {
     fn torrent_calls_before_start_report_code_1003() {
         let dir = std::env::temp_dir().join(format!("alirin-ffi-start-{}", std::process::id()));
         let engine = TorrentEngine::new(config(&dir.to_string_lossy())).expect("engine");
-        let err = engine.list_torrents().err().expect("error");
+        let Err(err) = engine.list_torrents() else {
+            panic!("expected an error before start");
+        };
         assert_eq!(err.code(), 1003);
         engine.start().expect("start");
         assert_eq!(engine.list_torrents(), Ok(Vec::new()));
         assert_eq!(
-            engine.add_torrent_bytes(b"not a torrent".to_vec()).err().map(|e| e.code()),
+            engine
+                .add_torrent_bytes(b"not a torrent".to_vec())
+                .err()
+                .map(|e| e.code()),
             Some(2001)
         );
         engine.shutdown().expect("shutdown");

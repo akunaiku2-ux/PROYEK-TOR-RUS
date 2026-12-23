@@ -258,16 +258,23 @@ impl TorrentEngine {
     /// Adds a magnet link and returns the torrent id (its info hash).
     pub async fn add_magnet(&self, uri: &str) -> Result<String, TorrentCoreError> {
         if uri.is_empty() || uri.len() > 8192 {
-            return Err(TorrentCoreError::InvalidInput("magnet link length".to_owned()));
+            return Err(TorrentCoreError::InvalidInput(
+                "magnet link length".to_owned(),
+            ));
         }
         let session = self.session()?;
-        session.add_magnet(uri, false).await.map_err(|e| add_err(&e))
+        session
+            .add_magnet(uri, false)
+            .await
+            .map_err(|e| add_err(&e))
     }
 
     /// Adds a `.torrent` file given as bytes and returns the torrent id.
     pub async fn add_torrent_bytes(&self, bytes: Vec<u8>) -> Result<String, TorrentCoreError> {
         if bytes.is_empty() || bytes.len() > MAX_TORRENT_FILE_BYTES {
-            return Err(TorrentCoreError::InvalidInput("torrent file size".to_owned()));
+            return Err(TorrentCoreError::InvalidInput(
+                "torrent file size".to_owned(),
+            ));
         }
         let session = self.session()?;
         session
