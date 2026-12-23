@@ -5,9 +5,11 @@
 //!   checksum in `schema_migrations`. A changed checksum is an error, never a silent re-apply.
 //! * Refuses to run on SQLite older than 3.54.1 (RUSTSEC-2026-0459).
 
+pub mod catalog;
 mod migrate;
 pub mod repo;
 pub mod rss;
+pub mod settings;
 
 use std::path::Path;
 use std::sync::Mutex;

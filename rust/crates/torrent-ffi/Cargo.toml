@@ -16,7 +16,7 @@ torrent-core = { version = "0.1.0", path = "../torrent-core" }
 # ADR-0003 / BAB 14: UniFFI 0.32.2, proc-macro scaffolding.
 uniffi = "=0.32.2"
 # Runs the facade's async session calls behind the synchronous UniFFI methods.
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 
 [lints.rust]
 unsafe_code = "forbid"

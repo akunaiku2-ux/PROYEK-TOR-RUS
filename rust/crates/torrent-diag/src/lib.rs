@@ -101,6 +101,11 @@ impl RingLogger {
         self.lines.clear();
     }
 
+    /// Changes whether IPv4 peer addresses are masked for lines stored from now on.
+    pub fn set_mask_peer_ips(&mut self, on: bool) {
+        self.mask_peer_ips = on;
+    }
+
     pub fn len(&self) -> usize {
         self.lines.len()
     }

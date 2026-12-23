@@ -237,3 +237,28 @@ pub fn known_info_hashes(db: &Db) -> Result<HashSet<String>> {
         Ok(rows.collect::<rusqlite::Result<HashSet<_>>>()?)
     })
 }
+
+/// Items seen in one feed, newest first. Used by the facade to show what a feed has produced.
+pub fn list_seen_items(db: &Db, feed_id: &str, limit: i64) -> Result<Vec<SeenItemRow>> {
+    db.with_conn(|conn| {
+        let mut stmt = conn.prepare(
+            "SELECT feed_id, item_guid, info_hash_hex, title, link_or_magnet, size_bytes,
+                matched_rule, published_at_ms, seen_at_ms
+             FROM rss_seen_items WHERE feed_id = ?1 ORDER BY seen_at_ms DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![feed_id, limit], |r| {
+            Ok(SeenItemRow {
+                feed_id: r.get(0)?,
+                item_guid: r.get(1)?,
+                info_hash_hex: r.get(2)?,
+                title: r.get(3)?,
+                link_or_magnet: r.get(4)?,
+                size_bytes: r.get(5)?,
+                matched_rule: r.get::<_, i64>(6)? == 1,
+                published_at_ms: r.get(7)?,
+                seen_at_ms: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    })
+}

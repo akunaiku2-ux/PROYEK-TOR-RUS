@@ -3,12 +3,28 @@
 //! Public signatures here are the contract with AGENT-UI. No `librqbit`, `rusqlite`, `reqwest`,
 //! `axum` or `hyper` type may appear in them (BAB 13).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use tokio::sync::broadcast;
+use torrent_db::Db;
 use torrent_diag::{DEFAULT_LOG_CAPACITY, RingLogger};
 use torrent_engine::adapter::{Engine, EngineConfig, EngineError};
-use torrent_engine::policy::MseMode;
+
+mod events;
+mod governor;
+mod library;
+mod settings;
+
+pub use events::CoreEvent;
+pub use library::{
+    PlaybackEntry, ProxyInfo, ProxyInput, ProxyProbe, RssFeedInfo, RssItemInfo, StorageStatus,
+};
+
+/// Ledger file inside the data directory.
+const DB_FILE: &str = "alirin.db";
 
 /// Errors crossing the facade. Codes are stable (`docs/contracts/events-and-errors.md`).
 /// Messages never contain paths, tokens or IP addresses.
@@ -139,6 +155,14 @@ pub struct TorrentEngine {
     network: Mutex<Option<NetworkState>>,
     logs: Mutex<RingLogger>,
     session: Mutex<Option<Arc<Engine>>>,
+    db: Arc<Db>,
+    events: broadcast::Sender<CoreEvent>,
+    /// Explicit per-torrent download caps, bytes per second, keyed by info hash.
+    download_limits: Mutex<HashMap<String, u64>>,
+    /// Proxy passwords for this session. Never written to the ledger.
+    proxy_passwords: Mutex<HashMap<String, String>>,
+    /// Torrents the wifi-only policy paused, so they can be resumed later.
+    policy_paused: Mutex<Vec<String>>,
 }
 
 impl std::fmt::Debug for TorrentEngine {
@@ -187,6 +211,26 @@ fn locked<T>(lock: &Mutex<T>) -> Result<MutexGuard<'_, T>, TorrentCoreError> {
     lock.lock().map_err(|_| TorrentCoreError::Internal)
 }
 
+/// Maps a ledger error. Messages never leave the facade.
+fn db_err(error: torrent_db::DbError) -> TorrentCoreError {
+    match error {
+        torrent_db::DbError::NotFound => TorrentCoreError::NotFound,
+        torrent_db::DbError::InvalidValue(_) | torrent_db::DbError::Poisoned => {
+            TorrentCoreError::Internal
+        }
+        _ => TorrentCoreError::Storage,
+    }
+}
+
+/// Milliseconds since the Unix epoch. A clock before 1970 reads as 0.
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
+}
+
 impl TorrentEngine {
     /// Validate the configuration and create the facade.
     pub fn new(config: CoreConfig) -> Result<Self, TorrentCoreError> {
@@ -198,12 +242,20 @@ impl TorrentEngine {
         if config.tls == TlsMode::PlatformVerifier {
             return Err(TorrentCoreError::UnsupportedTls);
         }
+        std::fs::create_dir_all(&config.data_dir).map_err(|_| TorrentCoreError::Storage)?;
+        let db = Db::open(&config.data_dir.join(DB_FILE)).map_err(|_| TorrentCoreError::Storage)?;
+        let mask_peers = settings::bool_setting(&db, "privacy_mask_peer_ips_in_logs")?;
         Ok(Self {
             data_dir: config.data_dir,
             tls: config.tls,
             network: Mutex::new(None),
-            logs: Mutex::new(RingLogger::new(DEFAULT_LOG_CAPACITY, true)),
+            logs: Mutex::new(RingLogger::new(DEFAULT_LOG_CAPACITY, mask_peers)),
             session: Mutex::new(None),
+            db: Arc::new(db),
+            events: broadcast::channel(events::EVENT_CAPACITY).0,
+            download_limits: Mutex::new(HashMap::new()),
+            proxy_passwords: Mutex::new(HashMap::new()),
+            policy_paused: Mutex::new(Vec::new()),
         })
     }
 
@@ -215,17 +267,20 @@ impl TorrentEngine {
         }
         let downloads = self.data_dir.join("downloads");
         std::fs::create_dir_all(&downloads).map_err(|_| TorrentCoreError::Storage)?;
+        let mse = settings::mse_mode(&self.db)?;
+        let proxy = self.active_proxy()?;
         let engine = Engine::start(EngineConfig {
             output_dir: downloads,
-            mse: MseMode::Enabled,
+            mse,
             listen: None,
             dht: false,
-            proxy: None,
+            proxy,
             stream: None,
         })
         .await
         .map_err(|e| engine_err(&e))?;
         *locked(&self.session)? = Some(Arc::new(engine));
+        self.emit(CoreEvent::SessionStarted);
         Ok(())
     }
 
@@ -234,6 +289,8 @@ impl TorrentEngine {
         let session = locked(&self.session)?.take();
         if let Some(engine) = session {
             engine.shutdown().await;
+            locked(&self.policy_paused)?.clear();
+            self.emit(CoreEvent::SessionStopped);
         }
         Ok(())
     }
@@ -255,7 +312,47 @@ impl TorrentEngine {
         }
     }
 
-    /// Adds a magnet link and returns the torrent id (its info hash).
+    /// Number of torrents that are running: not paused and not finished.
+    fn active_count(&self, session: &Engine) -> Result<usize, TorrentCoreError> {
+        let mut active = 0;
+        for hash in session.info_hashes() {
+            let paused = session.is_paused(&hash).map_err(|e| engine_err(&e))?;
+            let finished = session.progress(&hash).map_err(|e| engine_err(&e))?.finished;
+            if !paused && !finished {
+                active += 1;
+            }
+        }
+        Ok(active)
+    }
+
+    /// The `max_concurrent_torrents` setting.
+    fn max_concurrent(&self) -> Result<u32, TorrentCoreError> {
+        let max = settings::int_setting(&self.db, "max_concurrent_torrents")?;
+        Ok(u32::try_from(max).unwrap_or(1))
+    }
+
+    /// Whether one more torrent would go over the cap.
+    fn at_capacity(&self, session: &Engine) -> Result<bool, TorrentCoreError> {
+        Ok(!governor::can_activate(
+            self.active_count(session)?,
+            self.max_concurrent()?,
+        ))
+    }
+
+    /// Settings applied to a torrent right after it is added.
+    fn after_add(&self, session: &Engine, hash: &str) -> Result<(), TorrentCoreError> {
+        if settings::bool_setting(&self.db, "sequential_default")? {
+            session.set_sequential(hash, true).map_err(|e| engine_err(&e))?;
+        }
+        self.apply_download_limit(session, hash)?;
+        self.emit(CoreEvent::TorrentAdded {
+            id: hash.to_owned(),
+        });
+        Ok(())
+    }
+
+    /// Adds a magnet link and returns the torrent id (its info hash). When the active cap is
+    /// full, the torrent is added paused and waits for a slot.
     pub async fn add_magnet(&self, uri: &str) -> Result<String, TorrentCoreError> {
         if uri.is_empty() || uri.len() > 8192 {
             return Err(TorrentCoreError::InvalidInput(
@@ -263,10 +360,13 @@ impl TorrentEngine {
             ));
         }
         let session = self.session()?;
-        session
-            .add_magnet(uri, false)
+        let paused = self.at_capacity(&session)?;
+        let id = session
+            .add_magnet(uri, paused)
             .await
-            .map_err(|e| add_err(&e))
+            .map_err(|e| add_err(&e))?;
+        self.after_add(&session, &id)?;
+        Ok(id)
     }
 
     /// Adds a `.torrent` file given as bytes and returns the torrent id.
@@ -277,10 +377,13 @@ impl TorrentEngine {
             ));
         }
         let session = self.session()?;
-        session
-            .add_torrent_bytes(bytes, false)
+        let paused = self.at_capacity(&session)?;
+        let id = session
+            .add_torrent_bytes(bytes, paused)
             .await
-            .map_err(|e| add_err(&e))
+            .map_err(|e| add_err(&e))?;
+        self.after_add(&session, &id)?;
+        Ok(id)
     }
 
     /// Every torrent in the session, with verified progress.
@@ -302,12 +405,23 @@ impl TorrentEngine {
 
     pub async fn pause_torrent(&self, id: &str) -> Result<(), TorrentCoreError> {
         let (session, hash) = self.known_id(id)?;
-        session.pause(&hash).await.map_err(|e| engine_err(&e))
+        session.pause(&hash).await.map_err(|e| engine_err(&e))?;
+        self.emit(CoreEvent::TorrentPaused { id: hash });
+        Ok(())
     }
 
+    /// Resumes one torrent. Refused when the active cap is full and it is paused.
     pub async fn resume_torrent(&self, id: &str) -> Result<(), TorrentCoreError> {
         let (session, hash) = self.known_id(id)?;
-        session.unpause(&hash).await.map_err(|e| engine_err(&e))
+        let paused = session.is_paused(&hash).map_err(|e| engine_err(&e))?;
+        if paused && self.at_capacity(&session)? {
+            return Err(TorrentCoreError::InvalidInput(
+                "active torrent limit reached; pause another torrent first".to_owned(),
+            ));
+        }
+        session.unpause(&hash).await.map_err(|e| engine_err(&e))?;
+        self.emit(CoreEvent::TorrentResumed { id: hash });
+        Ok(())
     }
 
     /// Removes a torrent. With `delete_files`, its downloaded data goes too.
@@ -320,7 +434,10 @@ impl TorrentEngine {
         session
             .remove(&hash, delete_files)
             .await
-            .map_err(|e| engine_err(&e))
+            .map_err(|e| engine_err(&e))?;
+        locked(&self.download_limits)?.remove(&hash);
+        self.emit(CoreEvent::TorrentRemoved { id: hash });
+        Ok(())
     }
 
     /// Pauses every torrent. Stops at the first failure.
@@ -332,31 +449,42 @@ impl TorrentEngine {
         Ok(())
     }
 
-    /// Resumes every torrent. Stops at the first failure.
+    /// Resumes paused torrents until the active cap is full. The rest stay paused. Stops at the
+    /// first failure.
     pub async fn resume_all(&self) -> Result<(), TorrentCoreError> {
         let session = self.session()?;
+        let max = self.max_concurrent()?;
+        let mut active = self.active_count(&session)?;
         for hash in session.info_hashes() {
+            if !session.is_paused(&hash).map_err(|e| engine_err(&e))? {
+                continue;
+            }
+            if !governor::can_activate(active, max) {
+                break;
+            }
             session.unpause(&hash).await.map_err(|e| engine_err(&e))?;
+            active += 1;
+            self.emit(CoreEvent::TorrentResumed { id: hash });
         }
         Ok(())
     }
 
-    /// Download limit for one torrent, in bytes per second. `None` means unlimited.
+    /// Download limit for one torrent, in bytes per second. `None` or `0` means no own limit.
+    /// The global cap (`global_max_dl_bps`) still applies, and the smaller cap wins.
     pub fn set_torrent_download_limit(
         &self,
         id: &str,
         max_dl_bps: Option<u64>,
     ) -> Result<(), TorrentCoreError> {
         let (session, hash) = self.known_id(id)?;
-        let limit = match max_dl_bps {
-            None => None,
-            Some(bps) => Some(u32::try_from(bps).map_err(|_| {
-                TorrentCoreError::InvalidInput("download limit above 4 GiB/s".to_owned())
-            })?),
-        };
-        session
-            .set_download_limit(&hash, limit)
-            .map_err(|e| engine_err(&e))
+        {
+            let mut limits = locked(&self.download_limits)?;
+            match max_dl_bps.filter(|bps| *bps > 0) {
+                Some(bps) => limits.insert(hash.clone(), bps),
+                None => limits.remove(&hash),
+            };
+        }
+        self.apply_download_limit(&session, &hash)
     }
 
     /// Sequential download for one torrent: pieces in order, for playback or previews.
@@ -370,6 +498,7 @@ impl TorrentEngine {
     /// Records the network class the platform reports (BAB 13.2). The wifi-only policy reads it.
     pub fn notify_network_state(&self, state: NetworkState) -> Result<(), TorrentCoreError> {
         *locked(&self.network)? = Some(state);
+        self.emit(CoreEvent::NetworkStateChanged(state));
         Ok(())
     }
 
@@ -625,6 +754,195 @@ mod tests {
         // The probe file is removed again.
         let leftovers = std::fs::read_dir(&dir).unwrap().count();
         assert_eq!(leftovers, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_are_checked_before_they_are_stored() {
+        use serde_json::json;
+        let (engine, dir) = engine_in_temp("settings");
+        assert_eq!(engine.get_setting("wifi_only"), Ok(json!(false)));
+        assert_eq!(
+            engine.get_setting("no_such_key").unwrap_err(),
+            TorrentCoreError::NotFound
+        );
+        assert_eq!(
+            engine.set_setting("max_concurrent_torrents", json!(0)).unwrap_err().code(),
+            2001
+        );
+        assert_eq!(
+            engine.set_setting("mse_mode", json!("maybe")).unwrap_err().code(),
+            2001
+        );
+        assert_eq!(
+            engine.set_setting("no_such_key", json!(1)).unwrap_err().code(),
+            2001
+        );
+        engine.set_setting("wifi_only", json!(true)).unwrap();
+        assert_eq!(engine.get_setting("wifi_only"), Ok(json!(true)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_import_is_all_or_nothing() {
+        use serde_json::json;
+        let (engine, dir) = engine_in_temp("settings-import");
+        let bad = r#"{"listen_port": 6881, "listen_port_typo": 1}"#;
+        assert_eq!(engine.import_settings(bad).unwrap_err().code(), 2001);
+        assert_eq!(engine.get_setting("listen_port"), Ok(json!(0)));
+        let exported = engine.export_settings().unwrap();
+        assert!(exported.contains("\"listen_port\": 0"));
+        let good = r#"{"listen_port": 6881, "wifi_only": true}"#;
+        assert_eq!(engine.import_settings(good), Ok(2));
+        assert_eq!(engine.get_setting("listen_port"), Ok(json!(6881)));
+        assert_eq!(engine.import_settings("[]").unwrap_err().code(), 2001);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_changes_are_announced() {
+        use serde_json::json;
+        let (engine, dir) = engine_in_temp("settings-events");
+        let mut rx = engine.subscribe();
+        engine.set_setting("enable_pex", json!(false)).unwrap();
+        assert_eq!(
+            rx.try_recv(),
+            Ok(CoreEvent::SettingChanged {
+                key: "enable_pex".to_owned()
+            })
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn proxy_password_is_never_written_to_disk() {
+        let (engine, dir) = engine_in_temp("proxy-secret");
+        let id = engine
+            .add_proxy(ProxyInput {
+                label: "office".to_owned(),
+                kind: "socks5h".to_owned(),
+                host: "10.0.0.2".to_owned(),
+                port: 1080,
+                username: Some("ana".to_owned()),
+                password: Some("hunter2-secret".to_owned()),
+            })
+            .unwrap();
+        let listed = engine.list_proxies().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].has_password);
+        assert!(!listed[0].is_active);
+        engine.set_active_proxy(Some(&id)).unwrap();
+        assert!(engine.list_proxies().unwrap()[0].is_active);
+        assert_eq!(
+            engine.set_active_proxy(Some("proxy-missing")).unwrap_err(),
+            TorrentCoreError::NotFound
+        );
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.contains("hunter2-secret"));
+        }
+        engine.remove_proxy(&id).unwrap();
+        assert!(engine.list_proxies().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn proxy_input_is_checked() {
+        let (engine, dir) = engine_in_temp("proxy-bad");
+        let base = ProxyInput {
+            label: "p".to_owned(),
+            kind: "socks5".to_owned(),
+            host: "10.0.0.2".to_owned(),
+            port: 1080,
+            username: None,
+            password: None,
+        };
+        let bad_kind = ProxyInput {
+            kind: "ftp".to_owned(),
+            ..base.clone()
+        };
+        assert_eq!(engine.add_proxy(bad_kind).unwrap_err().code(), 2001);
+        let zero_port = ProxyInput { port: 0, ..base };
+        assert_eq!(engine.add_proxy(zero_port).unwrap_err().code(), 2001);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn playback_position_is_saved_and_listed() {
+        let (engine, dir) = engine_in_temp("playback");
+        let entry = PlaybackEntry {
+            media_key: format!("{}:0", "ab".repeat(20)),
+            torrent_id: Some("ab".repeat(20)),
+            file_index: Some(0),
+            title: "episode.mkv".to_owned(),
+            duration_ms: 1_200_000,
+            position_ms: 300_000,
+            completed: false,
+            selected_subtitle: None,
+            selected_audio: None,
+            playback_speed: 1.25,
+            updated_at_ms: 0,
+        };
+        engine.save_playback(entry.clone()).unwrap();
+        let listed = engine.continue_watching(10).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].position_ms, 300_000);
+        assert!(listed[0].updated_at_ms > 0);
+        let past_end = PlaybackEntry {
+            position_ms: 2_000_000,
+            ..entry.clone()
+        };
+        assert_eq!(engine.save_playback(past_end).unwrap_err().code(), 2001);
+        assert_eq!(engine.clear_playback(None), Ok(1));
+        assert!(engine.continue_watching(10).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rss_feeds_are_checked_and_listed() {
+        let (engine, dir) = engine_in_temp("rss");
+        let url = "https://feeds.example.com/rss.xml";
+        let id = engine.add_rss_feed(url, "Example", 10).unwrap();
+        let feeds = engine.list_rss_feeds().unwrap();
+        assert_eq!(feeds.len(), 1);
+        assert_eq!(feeds[0].poll_interval_secs, 300);
+        assert_eq!(
+            engine.add_rss_feed(url, "Again", 600).unwrap_err().code(),
+            2001
+        );
+        assert_eq!(
+            engine.add_rss_feed("not a url", "Bad", 600).unwrap_err().code(),
+            2001
+        );
+        engine.set_rss_feed_enabled(&id, false).unwrap();
+        assert!(!engine.list_rss_feeds().unwrap()[0].is_enabled);
+        assert_eq!(engine.list_rss_items(&id, 10).unwrap(), Vec::new());
+        engine.remove_rss_feed(&id).unwrap();
+        assert!(engine.list_rss_feeds().unwrap().is_empty());
+        assert_eq!(
+            engine.remove_rss_feed(&id).unwrap_err(),
+            TorrentCoreError::NotFound
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn storage_reports_the_default_stream_quota() {
+        let (engine, dir) = engine_in_temp("storage");
+        let status = engine.storage_status().unwrap();
+        assert_eq!(status.stream_cache_quota_bytes, 4 * 1024 * 1024 * 1024);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn network_policy_without_a_session_only_reports() {
+        let (engine, dir) = engine_in_temp("policy");
+        engine.set_setting("wifi_only", serde_json::json!(true)).unwrap();
+        engine.notify_network_state(NetworkState::Cellular).unwrap();
+        assert_eq!(engine.apply_network_policy().await, Ok(true));
+        engine.notify_network_state(NetworkState::Wifi).unwrap();
+        assert_eq!(engine.apply_network_policy().await, Ok(false));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

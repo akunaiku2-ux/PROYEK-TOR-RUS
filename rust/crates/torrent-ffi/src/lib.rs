@@ -9,7 +9,9 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+use tokio::sync::broadcast::error::RecvError;
 
 /// Error across the boundary. Flat, with a stable numeric code in the message
 /// (`docs/contracts/events-and-errors.md`). The message never carries paths, tokens or IPs.
@@ -143,6 +145,201 @@ pub struct TorrentSummary {
 pub struct TorrentEngine {
     inner: torrent_core::TorrentEngine,
     runtime: tokio::runtime::Runtime,
+    /// The task that forwards events to the platform listener. Replaced by each new listener.
+    listener: Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+/// Facade event for the platform. Ids and flags only.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum AppEvent {
+    SessionStarted,
+    SessionStopped,
+    TorrentAdded { id: String },
+    TorrentRemoved { id: String },
+    TorrentPaused { id: String },
+    TorrentResumed { id: String },
+    NetworkStateChanged { state: NetworkState },
+    NetworkPolicyChanged { paused: bool },
+    SettingChanged { key: String },
+    ProxyChanged,
+    RssChanged,
+}
+
+/// Implemented by the platform. Called from a background task, never from the UI thread.
+#[uniffi::export(callback_interface)]
+pub trait EventListener: Send + Sync {
+    fn on_event(&self, event: AppEvent);
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ProxyInput {
+    pub label: String,
+    /// `socks5`, `socks5h` or `http`.
+    pub kind: String,
+    pub host: String,
+    pub port: u16,
+    pub username: Option<String>,
+    /// Kept in memory for this session only.
+    pub password: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ProxyRecord {
+    pub id: String,
+    pub label: String,
+    pub kind: String,
+    pub host: String,
+    pub port: u16,
+    pub username: Option<String>,
+    pub has_password: bool,
+    pub is_active: bool,
+    pub last_latency_ms: Option<u64>,
+    pub last_error: Option<String>,
+    pub last_checked_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ProxyProbeRecord {
+    pub ok: bool,
+    pub latency_ms: Option<u64>,
+    /// Stable name such as `timeout` or `auth_failed`.
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PlaybackRecord {
+    pub media_key: String,
+    pub torrent_id: Option<String>,
+    pub file_index: Option<i64>,
+    pub title: String,
+    pub duration_ms: u64,
+    pub position_ms: u64,
+    pub completed: bool,
+    pub selected_subtitle: Option<String>,
+    pub selected_audio: Option<String>,
+    pub playback_speed: f64,
+    pub updated_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RssFeedRecord {
+    pub id: String,
+    pub title: String,
+    pub url: String,
+    pub is_enabled: bool,
+    pub poll_interval_secs: u64,
+    pub auto_mode: String,
+    pub last_poll_at_ms: Option<i64>,
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RssItemRecord {
+    pub item_guid: String,
+    pub title: String,
+    pub link_or_magnet: String,
+    pub info_hash_hex: Option<String>,
+    pub size_bytes: Option<i64>,
+    pub matched_rule: bool,
+    pub seen_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct StorageRecord {
+    pub data_dir_free_bytes: Option<u64>,
+    pub stream_cache_quota_bytes: u64,
+}
+
+fn ffi_event(event: torrent_core::CoreEvent) -> AppEvent {
+    use torrent_core::CoreEvent as Core;
+    match event {
+        Core::SessionStarted => AppEvent::SessionStarted,
+        Core::SessionStopped => AppEvent::SessionStopped,
+        Core::TorrentAdded { id } => AppEvent::TorrentAdded { id },
+        Core::TorrentRemoved { id } => AppEvent::TorrentRemoved { id },
+        Core::TorrentPaused { id } => AppEvent::TorrentPaused { id },
+        Core::TorrentResumed { id } => AppEvent::TorrentResumed { id },
+        Core::NetworkStateChanged(state) => AppEvent::NetworkStateChanged {
+            state: ffi_network(state),
+        },
+        Core::NetworkPolicyChanged { paused } => AppEvent::NetworkPolicyChanged { paused },
+        Core::SettingChanged { key } => AppEvent::SettingChanged { key },
+        Core::ProxyChanged => AppEvent::ProxyChanged,
+        Core::RssChanged => AppEvent::RssChanged,
+    }
+}
+
+fn to_core_playback(r: PlaybackRecord) -> torrent_core::PlaybackEntry {
+    torrent_core::PlaybackEntry {
+        media_key: r.media_key,
+        torrent_id: r.torrent_id,
+        file_index: r.file_index,
+        title: r.title,
+        duration_ms: r.duration_ms,
+        position_ms: r.position_ms,
+        completed: r.completed,
+        selected_subtitle: r.selected_subtitle,
+        selected_audio: r.selected_audio,
+        playback_speed: r.playback_speed,
+        updated_at_ms: r.updated_at_ms,
+    }
+}
+
+fn ffi_playback(e: torrent_core::PlaybackEntry) -> PlaybackRecord {
+    PlaybackRecord {
+        media_key: e.media_key,
+        torrent_id: e.torrent_id,
+        file_index: e.file_index,
+        title: e.title,
+        duration_ms: e.duration_ms,
+        position_ms: e.position_ms,
+        completed: e.completed,
+        selected_subtitle: e.selected_subtitle,
+        selected_audio: e.selected_audio,
+        playback_speed: e.playback_speed,
+        updated_at_ms: e.updated_at_ms,
+    }
+}
+
+fn ffi_proxy(p: torrent_core::ProxyInfo) -> ProxyRecord {
+    ProxyRecord {
+        id: p.id,
+        label: p.label,
+        kind: p.kind,
+        host: p.host,
+        port: p.port,
+        username: p.username,
+        has_password: p.has_password,
+        is_active: p.is_active,
+        last_latency_ms: p.last_latency_ms,
+        last_error: p.last_error,
+        last_checked_ms: p.last_checked_ms,
+    }
+}
+
+fn ffi_feed(f: torrent_core::RssFeedInfo) -> RssFeedRecord {
+    RssFeedRecord {
+        id: f.id,
+        title: f.title,
+        url: f.url,
+        is_enabled: f.is_enabled,
+        poll_interval_secs: f.poll_interval_secs,
+        auto_mode: f.auto_mode,
+        last_poll_at_ms: f.last_poll_at_ms,
+        last_error: f.last_error,
+    }
+}
+
+fn ffi_item(i: torrent_core::RssItemInfo) -> RssItemRecord {
+    RssItemRecord {
+        item_guid: i.item_guid,
+        title: i.title,
+        link_or_magnet: i.link_or_magnet,
+        info_hash_hex: i.info_hash_hex,
+        size_bytes: i.size_bytes,
+        matched_rule: i.matched_rule,
+        seen_at_ms: i.seen_at_ms,
+    }
 }
 
 fn core_tls(tls: TlsMode) -> torrent_core::TlsMode {
@@ -195,7 +392,11 @@ impl TorrentEngine {
                 .enable_all()
                 .build()
                 .map_err(|_| FfiError::Internal)?;
-            Ok(Arc::new(Self { inner, runtime }))
+            Ok(Arc::new(Self {
+                inner,
+                runtime,
+                listener: Mutex::new(None),
+            }))
         })
     }
 
@@ -326,6 +527,164 @@ impl TorrentEngine {
 
     pub fn set_sequential_mode(&self, id: String, enabled: bool) -> Result<(), FfiError> {
         guard(|| Ok(self.inner.set_sequential_mode(&id, enabled)?))
+    }
+
+    /// Replaces the event listener. Events are forwarded from a background task. Setting a new
+    /// listener stops the old one.
+    pub fn set_event_listener(&self, listener: Arc<dyn EventListener>) -> Result<(), FfiError> {
+        guard(|| {
+            let mut rx = self.inner.subscribe();
+            let task = self.runtime.spawn(async move {
+                loop {
+                    match rx.recv().await {
+                        Ok(event) => listener.on_event(ffi_event(event)),
+                        // A slow listener misses old events. It keeps receiving new ones.
+                        Err(RecvError::Lagged(_)) => continue,
+                        Err(RecvError::Closed) => break,
+                    }
+                }
+            });
+            let mut slot = self.listener.lock().map_err(|_| FfiError::Internal)?;
+            if let Some(old) = slot.replace(task) {
+                old.abort();
+            }
+            Ok(())
+        })
+    }
+
+    /// Runs the wifi-only policy against the session. Returns whether transfers are held.
+    pub fn apply_network_policy(&self) -> Result<bool, FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.apply_network_policy())?))
+    }
+
+    /// One setting as JSON text, e.g. `true` or `"download"`.
+    pub fn get_setting_json(&self, key: String) -> Result<String, FfiError> {
+        guard(|| Ok(self.inner.get_setting_json(&key)?))
+    }
+
+    /// Stores one setting from JSON text. Unknown keys and bad values are `InvalidInput`.
+    pub fn set_setting_json(&self, key: String, value_json: String) -> Result<(), FfiError> {
+        guard(|| Ok(self.inner.set_setting_json(&key, &value_json)?))
+    }
+
+    /// Every setting as one JSON object, for backup.
+    pub fn export_settings(&self) -> Result<String, FfiError> {
+        guard(|| Ok(self.inner.export_settings()?))
+    }
+
+    /// Restores settings from JSON made by `export_settings`. All or nothing. Returns the count.
+    pub fn import_settings(&self, json: String) -> Result<u32, FfiError> {
+        guard(|| {
+            let count = self.inner.import_settings(&json)?;
+            Ok(u32::try_from(count).unwrap_or(u32::MAX))
+        })
+    }
+
+    pub fn add_proxy(&self, input: ProxyInput) -> Result<String, FfiError> {
+        guard(|| {
+            Ok(self.inner.add_proxy(torrent_core::ProxyInput {
+                label: input.label,
+                kind: input.kind,
+                host: input.host,
+                port: input.port,
+                username: input.username,
+                password: input.password,
+            })?)
+        })
+    }
+
+    pub fn list_proxies(&self) -> Result<Vec<ProxyRecord>, FfiError> {
+        guard(|| Ok(self.inner.list_proxies()?.into_iter().map(ffi_proxy).collect()))
+    }
+
+    pub fn remove_proxy(&self, id: String) -> Result<(), FfiError> {
+        guard(|| Ok(self.inner.remove_proxy(&id)?))
+    }
+
+    /// Makes one proxy active, or none with `None`. Takes effect at the next session start.
+    pub fn set_active_proxy(&self, id: Option<String>) -> Result<(), FfiError> {
+        guard(|| Ok(self.inner.set_active_proxy(id.as_deref())?))
+    }
+
+    /// Tests a stored proxy against a target the caller picks. The result is stored.
+    pub fn probe_proxy(
+        &self,
+        id: String,
+        target_host: String,
+        target_port: u16,
+    ) -> Result<ProxyProbeRecord, FfiError> {
+        guard(|| {
+            let probe = self
+                .runtime
+                .block_on(self.inner.probe_proxy(&id, &target_host, target_port))?;
+            Ok(ProxyProbeRecord {
+                ok: probe.ok,
+                latency_ms: probe.latency_ms,
+                error: probe.error,
+            })
+        })
+    }
+
+    pub fn save_playback(&self, entry: PlaybackRecord) -> Result<(), FfiError> {
+        guard(|| Ok(self.inner.save_playback(to_core_playback(entry))?))
+    }
+
+    pub fn continue_watching(&self, limit: u32) -> Result<Vec<PlaybackRecord>, FfiError> {
+        guard(|| {
+            Ok(self
+                .inner
+                .continue_watching(limit)?
+                .into_iter()
+                .map(ffi_playback)
+                .collect())
+        })
+    }
+
+    /// Removes one playback entry, or all with `None`. Returns how many were removed.
+    pub fn clear_playback(&self, media_key: Option<String>) -> Result<u64, FfiError> {
+        guard(|| Ok(self.inner.clear_playback(media_key.as_deref())?))
+    }
+
+    pub fn add_rss_feed(
+        &self,
+        url: String,
+        title: String,
+        poll_interval_secs: u64,
+    ) -> Result<String, FfiError> {
+        guard(|| Ok(self.inner.add_rss_feed(&url, &title, poll_interval_secs)?))
+    }
+
+    pub fn list_rss_feeds(&self) -> Result<Vec<RssFeedRecord>, FfiError> {
+        guard(|| Ok(self.inner.list_rss_feeds()?.into_iter().map(ffi_feed).collect()))
+    }
+
+    pub fn set_rss_feed_enabled(&self, id: String, enabled: bool) -> Result<(), FfiError> {
+        guard(|| Ok(self.inner.set_rss_feed_enabled(&id, enabled)?))
+    }
+
+    pub fn remove_rss_feed(&self, id: String) -> Result<(), FfiError> {
+        guard(|| Ok(self.inner.remove_rss_feed(&id)?))
+    }
+
+    pub fn list_rss_items(&self, feed_id: String, limit: u32) -> Result<Vec<RssItemRecord>, FfiError> {
+        guard(|| {
+            Ok(self
+                .inner
+                .list_rss_items(&feed_id, limit)?
+                .into_iter()
+                .map(ffi_item)
+                .collect())
+        })
+    }
+
+    pub fn storage_status(&self) -> Result<StorageRecord, FfiError> {
+        guard(|| {
+            let status = self.inner.storage_status()?;
+            Ok(StorageRecord {
+                data_dir_free_bytes: status.data_dir_free_bytes,
+                stream_cache_quota_bytes: status.stream_cache_quota_bytes,
+            })
+        })
     }
 }
 
