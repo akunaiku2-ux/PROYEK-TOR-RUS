@@ -241,7 +241,7 @@ pub struct FileDetailRecord {
 }
 
 /// Details of one torrent: summary, files, uploaded bytes and limits.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct TorrentDetailRecord {
     pub summary: TorrentSummary,
     pub uploaded_bytes: u64,
@@ -856,7 +856,11 @@ impl TorrentEngine {
         seed_time_secs: Option<u64>,
         no_seed: bool,
     ) -> Result<(), FfiError> {
-        guard(|| Ok(self.inner.set_share_limits(&id, ratio, seed_time_secs, no_seed)?))
+        guard(|| {
+            Ok(self
+                .inner
+                .set_share_limits(&id, ratio, seed_time_secs, no_seed)?)
+        })
     }
 
     /// Download and upload caps for one torrent, bytes per second. `None` or `0` means no own cap.
@@ -866,7 +870,11 @@ impl TorrentEngine {
         max_dl_bps: Option<u64>,
         max_ul_bps: Option<u64>,
     ) -> Result<(), FfiError> {
-        guard(|| Ok(self.inner.set_torrent_speed_limits(&id, max_dl_bps, max_ul_bps)?))
+        guard(|| {
+            Ok(self
+                .inner
+                .set_torrent_speed_limits(&id, max_dl_bps, max_ul_bps)?)
+        })
     }
 
     /// Copies a stream-only torrent into `target_dir`, or into the default downloads folder.
@@ -1172,15 +1180,12 @@ mod tests {
             torrent_path: None,
             start_paused: false,
         };
-        assert_eq!(engine.add_torrent(two_sources).err().map(|e| e.code()), Some(2001));
-        assert_eq!(
-            engine
-                .set_share_limits(hash.clone(), None, None, true)
-                .err()
-                .map(|e| e.code()),
-            Some(1003)
-        );
-        assert_eq!(engine.get_torrent_detail(hash).err().map(|e| e.code()), Some(1003));
+        let rejected = engine.add_torrent(two_sources).err();
+        assert_eq!(rejected.map(|e| e.code()), Some(2001));
+        let limits = engine.set_share_limits(hash.clone(), None, None, true);
+        assert_eq!(limits.err().map(|e| e.code()), Some(1003));
+        let missing = engine.get_torrent_detail(hash).err();
+        assert_eq!(missing.map(|e| e.code()), Some(1003));
         let one_source = AddTorrentRecord {
             magnet: None,
             torrent_bytes: None,

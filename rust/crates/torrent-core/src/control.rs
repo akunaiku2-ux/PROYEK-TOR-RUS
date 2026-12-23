@@ -149,12 +149,16 @@ fn file_entries(files: Vec<(String, u64)>) -> Vec<FileEntry> {
         .collect()
 }
 
+fn invalid(what: &str) -> TorrentCoreError {
+    TorrentCoreError::InvalidInput(what.to_owned())
+}
+
 /// Reads a `.torrent` file, refusing empty files and files over the size cap.
 fn read_torrent_file(path: &str) -> Result<Vec<u8>, TorrentCoreError> {
     let meta = std::fs::metadata(path).map_err(|_| TorrentCoreError::NotFound)?;
     let len = usize::try_from(meta.len()).unwrap_or(usize::MAX);
     if len == 0 || len > MAX_TORRENT_FILE_BYTES {
-        return Err(TorrentCoreError::InvalidInput("torrent file size".to_owned()));
+        return Err(invalid("torrent file size"));
     }
     std::fs::read(path).map_err(|_| TorrentCoreError::Storage)
 }
@@ -200,7 +204,7 @@ impl TorrentEngine {
     /// Reads a magnet's files without keeping the torrent. Needs a running session.
     pub async fn inspect_magnet(&self, uri: &str) -> Result<TorrentPreview, TorrentCoreError> {
         if uri.is_empty() || uri.len() > MAX_MAGNET_CHARS {
-            return Err(TorrentCoreError::InvalidInput("magnet link length".to_owned()));
+            return Err(invalid("magnet link length"));
         }
         let session = self.session()?;
         let before = session.info_hashes();
@@ -214,7 +218,7 @@ impl TorrentEngine {
         bytes: Vec<u8>,
     ) -> Result<TorrentPreview, TorrentCoreError> {
         if bytes.is_empty() || bytes.len() > MAX_TORRENT_FILE_BYTES {
-            return Err(TorrentCoreError::InvalidInput("torrent file size".to_owned()));
+            return Err(invalid("torrent file size"));
         }
         let session = self.session()?;
         let before = session.info_hashes();
@@ -359,7 +363,7 @@ impl TorrentEngine {
     ) -> Result<(), TorrentCoreError> {
         let (_, hash) = self.known_id(id)?;
         if ratio.is_some_and(|r| !(r.is_finite() && r > 0.0)) {
-            return Err(TorrentCoreError::InvalidInput("share ratio".to_owned()));
+            return Err(invalid("share ratio"));
         }
         locked(&self.share_rules)?.insert(
             hash,
@@ -474,15 +478,18 @@ mod tests {
 
     #[test]
     fn unlimited_rule_never_stops() {
-        assert!(!seeding_must_stop(rule(None, None, false), 1 << 40, 1, 1 << 30));
+        let open = rule(None, None, false);
+        assert!(!seeding_must_stop(open, 1 << 40, 1, 1 << 30));
     }
 
     #[test]
     fn ratio_and_time_rules_stop_when_reached() {
-        assert!(seeding_must_stop(rule(Some(2.0), None, false), 200, 100, 0));
-        assert!(!seeding_must_stop(rule(Some(2.0), None, false), 199, 100, 0));
-        assert!(seeding_must_stop(rule(None, Some(60), false), 0, 100, 60));
-        assert!(!seeding_must_stop(rule(None, Some(60), false), 0, 100, 59));
+        let ratio = rule(Some(2.0), None, false);
+        assert!(seeding_must_stop(ratio, 200, 100, 0));
+        assert!(!seeding_must_stop(ratio, 199, 100, 0));
+        let timed = rule(None, Some(60), false);
+        assert!(seeding_must_stop(timed, 0, 100, 60));
+        assert!(!seeding_must_stop(timed, 0, 100, 59));
     }
 
     #[test]
@@ -495,9 +502,10 @@ mod tests {
 
     #[test]
     fn file_entries_keep_torrent_order() {
-        let entries = file_entries(vec![("a.mkv".to_owned(), 5), ("b/c.srt".to_owned(), 1)]);
+        let raw = vec![("a".to_owned(), 5), ("b".to_owned(), 1)];
+        let entries = file_entries(raw);
         assert_eq!(entries[1].index, 1);
-        assert_eq!(entries[1].path, "b/c.srt");
+        assert_eq!(entries[1].path, "b");
         assert_eq!(entries[0].length, 5);
     }
 
@@ -507,15 +515,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let empty = dir.join("empty.torrent");
         std::fs::write(&empty, b"").unwrap();
-        assert!(matches!(
-            read_torrent_file(empty.to_str().unwrap()),
-            Err(TorrentCoreError::InvalidInput(_))
-        ));
+        let empty_result = read_torrent_file(empty.to_str().unwrap());
+        assert!(matches!(empty_result, Err(TorrentCoreError::InvalidInput(_))));
         let missing = dir.join("missing.torrent");
-        assert_eq!(
-            read_torrent_file(missing.to_str().unwrap()),
-            Err(TorrentCoreError::NotFound)
-        );
+        let missing_result = read_torrent_file(missing.to_str().unwrap());
+        assert_eq!(missing_result, Err(TorrentCoreError::NotFound));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
