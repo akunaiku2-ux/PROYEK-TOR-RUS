@@ -83,7 +83,9 @@ fn validate_feed(feed: &RssFeedRow) -> Result<()> {
         return Err(DbError::InvalidValue(msg));
     }
     if !AUTO_MODES.contains(&feed.auto_mode.as_str()) {
-        return Err(DbError::InvalidValue("auto_mode is not a known mode".to_owned()));
+        return Err(DbError::InvalidValue(
+            "auto_mode is not a known mode".to_owned(),
+        ));
     }
     Ok(())
 }
@@ -139,7 +141,9 @@ pub fn upsert_feed(db: &Db, feed: &RssFeedRow) -> Result<()> {
 pub fn get_feed(db: &Db, id: &str) -> Result<Option<RssFeedRow>> {
     db.with_conn(|conn| {
         let sql = format!("SELECT {FEED_COLUMNS} FROM rss_feeds WHERE id = ?1");
-        Ok(conn.query_row(&sql, params![id], feed_from_row).optional()?)
+        Ok(conn
+            .query_row(&sql, params![id], feed_from_row)
+            .optional()?)
     })
 }
 
@@ -227,9 +231,8 @@ pub fn seen_guids(db: &Db, feed_id: &str) -> Result<HashSet<String>> {
 /// downloaded again (BAB 11).
 pub fn known_info_hashes(db: &Db) -> Result<HashSet<String>> {
     db.with_conn(|conn| {
-        let mut stmt = conn.prepare(
-            "SELECT info_hash_hex FROM torrents WHERE info_hash_hex IS NOT NULL",
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT info_hash_hex FROM torrents WHERE info_hash_hex IS NOT NULL")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         Ok(rows.collect::<rusqlite::Result<HashSet<_>>>()?)
     })

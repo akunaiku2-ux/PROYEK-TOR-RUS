@@ -90,7 +90,8 @@ fn poll_interval_below_five_minutes_is_refused() {
     let db = Db::open_in_memory().expect("db");
     let mut f = feed("f1");
     f.poll_interval_secs = 60;
-    assert!(matches!(rss::upsert_feed(&db, &f), Err(DbError::InvalidValue(_))));
+    let refused = rss::upsert_feed(&db, &f);
+    assert!(matches!(refused, Err(DbError::InvalidValue(_))));
     f.poll_interval_secs = 300;
     assert!(rss::upsert_feed(&db, &f).is_ok());
 }
@@ -100,7 +101,8 @@ fn unknown_auto_mode_is_refused() {
     let db = Db::open_in_memory().expect("db");
     let mut f = feed("f1");
     f.auto_mode = "drop_table".into();
-    assert!(matches!(rss::upsert_feed(&db, &f), Err(DbError::InvalidValue(_))));
+    let refused = rss::upsert_feed(&db, &f);
+    assert!(matches!(refused, Err(DbError::InvalidValue(_))));
 }
 
 #[test]
@@ -148,6 +150,8 @@ fn deleting_a_feed_removes_its_seen_items() {
     rss::insert_seen_item(&db, &item("f1", "g1", None)).expect("insert");
     rss::delete_feed(&db, "f1").expect("delete");
     assert!(rss::seen_guids(&db, "f1").expect("guids").is_empty());
-    assert!(matches!(rss::delete_feed(&db, "f1"), Err(DbError::NotFound)));
-    assert!(matches!(rss::record_poll(&db, "f1", 1, None, None, None), Err(DbError::NotFound)));
+    let deleted_again = rss::delete_feed(&db, "f1");
+    assert!(matches!(deleted_again, Err(DbError::NotFound)));
+    let polled = rss::record_poll(&db, "f1", 1, None, None, None);
+    assert!(matches!(polled, Err(DbError::NotFound)));
 }
