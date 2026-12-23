@@ -4,15 +4,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Production gateway — RELEASE SOURCE SET ONLY.
+ * Production gateway — RELEASE SOURCE SET ONLY (M4: wired to the real `libtorrent_ffi.so`).
  *
- * This is the exact seam M4 fills: import the CI-generated `uniffi.torrent_ffi` bindings
- * (docs/contracts/uniffi-contract.md) here and remove the offline state. The class lives in
- * `src/release` (not `src/main`) so the debug-compile loop keeps working without generated
- * bindings; `src/debug` carries an offline twin with the same signature.
+ * Calls the CI-generated `uniffi.torrent_ffi` bindings (docs/contracts/uniffi-contract.md),
+ * generated in ci-android-arm64.yml from the arm64-v8a library. `core_version` is exported
+ * today; every engine call below still reports a truthful "engine not connected" error until
+ * AGENT-CORE expands the UniFFI surface (M3) — never fake data.
  *
- * Until AGENT-CORE cuts `core-ready-v1.0.0` the bindings do not exist yet, so every call
- * reports a truthful "engine not connected" error — never fake data.
+ * The class lives in `src/release` (not `src/main`) so the debug-compile loop keeps working
+ * without generated bindings; `src/debug` carries an offline twin with the same signature.
  */
 class UniFFITorrentGateway : TorrentGateway {
 
@@ -21,7 +21,8 @@ class UniFFITorrentGateway : TorrentGateway {
 
     private fun offline(): Nothing = throw EngineOfflineException()
 
-    override suspend fun coreVersion(): String = "unavailable (core-ready pending)"
+    // M4 live wiring: the one export that exists today goes straight across the FFI.
+    override suspend fun coreVersion(): String = uniffi.torrent_ffi.coreVersion()
 
     override suspend fun addMagnet(uri: String, options: AddOptions): String = offline()
     override suspend fun addTorrentFd(fd: Int, options: AddOptions): String = offline()
