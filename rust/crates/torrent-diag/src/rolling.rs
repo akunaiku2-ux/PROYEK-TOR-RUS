@@ -39,7 +39,9 @@ impl RollingLog {
     pub fn write_line(&self, line: &str, mask_peer_ips: bool) -> io::Result<()> {
         let redacted = redact_sensitive(line, mask_peer_ips);
         let current = fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
-        let needed = u64::try_from(redacted.len()).unwrap_or(u64::MAX).saturating_add(1);
+        let needed = u64::try_from(redacted.len())
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
         if current > 0 && current.saturating_add(needed) > self.max_bytes {
             self.rotate()?;
         }

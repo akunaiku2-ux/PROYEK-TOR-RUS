@@ -888,10 +888,19 @@ mod tests {
             engine.set_active_proxy(Some("proxy-missing")).unwrap_err(),
             TorrentCoreError::NotFound
         );
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let bytes = std::fs::read(entry.unwrap().path()).unwrap();
-            let text = String::from_utf8_lossy(&bytes);
-            assert!(!text.contains("hunter2-secret"));
+        // Every file under the data directory, including the log folder, is checked.
+        let mut pending = vec![dir.clone()];
+        while let Some(folder) = pending.pop() {
+            for entry in std::fs::read_dir(&folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                let bytes = std::fs::read(&path).unwrap();
+                let text = String::from_utf8_lossy(&bytes);
+                assert!(!text.contains("hunter2-secret"), "{}", path.display());
+            }
         }
         engine.remove_proxy(&id).unwrap();
         assert!(engine.list_proxies().unwrap().is_empty());
