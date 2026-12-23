@@ -26,12 +26,8 @@ pub(crate) struct Planned {
 
 /// Whether a feed is due at `now_ms`. Disabled feeds are never due. A feed never polled is due.
 /// The interval is clamped to the minimum (BAB 11).
-pub(crate) fn is_due(row: &RssFeedRow, now_ms: i64) -> bool {
-    is_due_scaled(row, now_ms, 1)
-}
-
-/// Like [`is_due`], with the clamped interval multiplied by `scale` (2 in the background).
-pub(crate) fn is_due_scaled(row: &RssFeedRow, now_ms: i64, scale: u64) -> bool {
+/// The interval is multiplied by `scale` (2 in the background, 1 in front).
+pub(crate) fn is_due(row: &RssFeedRow, now_ms: i64, scale: u64) -> bool {
     if !row.is_enabled {
         return false;
     }
@@ -118,7 +114,7 @@ impl TorrentEngine {
         let rows = rss::list_feeds(&self.db).map_err(db_err)?;
         let mut total = 0u32;
         let scale = self.poll_scale();
-        for row in rows.iter().filter(|row| is_due_scaled(row, now, scale)) {
+        for row in rows.iter().filter(|row| is_due(row, now, scale)) {
             if let Ok(stored) = self.poll_feed(row).await {
                 total = total.saturating_add(stored);
             }
@@ -258,12 +254,15 @@ mod tests {
     #[test]
     fn a_feed_is_due_by_its_clamped_interval() {
         let never_polled = row(None, true, 60);
-        assert!(is_due(&never_polled, 1_000));
+        assert!(is_due(&never_polled, 1_000, 1));
         // 60 s requested, clamped to 300 s: not due after 299 s, due at 300 s.
         let polled = row(Some(1_000_000), true, 60);
-        assert!(!is_due(&polled, 1_000_000 + 299_000));
-        assert!(is_due(&polled, 1_000_000 + 300_000));
-        assert!(!is_due(&row(None, false, 300), 0));
+        assert!(!is_due(&polled, 1_000_000 + 299_000, 1));
+        assert!(is_due(&polled, 1_000_000 + 300_000, 1));
+        assert!(!is_due(&row(None, false, 300), 0, 1));
+        // In the background the interval doubles.
+        assert!(!is_due(&polled, 1_000_000 + 300_000, 2));
+        assert!(is_due(&polled, 1_000_000 + 600_000, 2));
     }
 
     #[test]
