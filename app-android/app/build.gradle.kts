@@ -8,6 +8,8 @@ plugins {
 
 // Release signing from CI secrets when present (see ci-android-arm64.yml); debug-signed otherwise.
 val keystoreProps = Properties().apply {
+    // Release keystore comes from GitHub Actions secrets (ANDROID_KEYSTORE_BASE64,
+    // KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD); decoded to RELEASE_STORE_FILE by CI.
     val storeFile = System.getenv("RELEASE_STORE_FILE")
     if (!storeFile.isNullOrBlank() && file(storeFile).exists()) {
         setProperty("storeFile", storeFile)
