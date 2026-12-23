@@ -88,10 +88,7 @@ enum Value<'a> {
 }
 
 fn get<'v, 'a>(entries: &'v [(&'a [u8], Value<'a>)], key: &[u8]) -> Option<&'v Value<'a>> {
-    entries
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map(|(_, v)| v)
+    entries.iter().find(|(k, _)| *k == key).map(|(_, v)| v)
 }
 
 struct Reader<'a> {
@@ -187,7 +184,8 @@ mod tests {
 
     #[test]
     fn torrent_trackers_read_announce_and_announce_list() {
-        let tiers = format!("l{}e", format!("l{}{}e", s("udp://t.test:80"), s("http://a.test/ann")));
+        let inner = format!("l{}{}e", s("udp://t.test:80"), s("http://a.test/ann"));
+        let tiers = format!("l{inner}e");
         let body = format!(
             "d{}{}{}{}4:infod6:lengthi1eee",
             s("announce"),
