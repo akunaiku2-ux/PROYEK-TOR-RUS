@@ -405,6 +405,28 @@ impl Engine {
         Ok(files)
     }
 
+    /// First and last piece (inclusive) that hold the bytes of one file. Needs resolved metadata.
+    pub fn file_piece_range(&self, hash: &str, file_index: usize) -> Result<(usize, usize)> {
+        let handle = self.handle(hash)?;
+        let found = handle
+            .with_metadata(|m| {
+                let info = m.info.info();
+                let piece_len = u64::from(info.piece_length).max(1);
+                let raw: &[u8] = info.pieces.as_ref();
+                let total = u64::try_from(raw.len() / 20).unwrap_or(u64::MAX);
+                m.file_infos.get(file_index).map(|f| {
+                    let first = f.offset_in_torrent / piece_len;
+                    let last = (f.offset_in_torrent + f.len.max(1) - 1) / piece_len;
+                    (first, last.min(total.saturating_sub(1)))
+                })
+            })
+            .map_err(|_| EngineError::NotResolved(hash.to_owned()))?;
+        let (first, last) =
+            found.ok_or_else(|| EngineError::Engine(format!("no file {file_index}")))?;
+        let to_index = |v: u64| usize::try_from(v).unwrap_or(usize::MAX);
+        Ok((to_index(first), to_index(last)))
+    }
+
     /// Removes a torrent and adds it again from the same source, keeping its files. The engine
     /// checks the files on disk and announces again. The paused state is kept.
     pub async fn readd(&self, hash: &str) -> Result<String> {

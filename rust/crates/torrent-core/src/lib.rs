@@ -23,8 +23,8 @@ mod settings;
 mod stream;
 
 pub use control::{
-    AddTorrentRequest, FileDetail, FileEntry, FilePriority, TorrentDetail, TorrentListFilter,
-    TorrentPreview, TorrentSource,
+    AddTorrentRequest, FileDetail, FileEntry, FilePieceMap, FilePriority, TorrentDetail,
+    TorrentListFilter, TorrentPreview, TorrentSource,
 };
 pub use events::CoreEvent;
 pub use library::{
@@ -175,6 +175,8 @@ pub struct TorrentEngine {
     download_limits: Mutex<HashMap<String, u64>>,
     /// Explicit per-torrent upload caps, bytes per second, keyed by info hash.
     upload_limits: Mutex<HashMap<String, u64>>,
+    /// False while the app is in the background. RSS feeds then poll at twice their interval.
+    foreground: std::sync::atomic::AtomicBool,
     /// Share rules per torrent, for this session.
     share_rules: Mutex<HashMap<String, control::ShareRule>>,
     /// When each finished torrent was first seen finished, for the seeding time rule.
@@ -281,6 +283,7 @@ impl TorrentEngine {
             events: broadcast::channel(events::EVENT_CAPACITY).0,
             download_limits: Mutex::new(HashMap::new()),
             upload_limits: Mutex::new(HashMap::new()),
+            foreground: std::sync::atomic::AtomicBool::new(true),
             share_rules: Mutex::new(HashMap::new()),
             seeding_since: Mutex::new(HashMap::new()),
             proxy_passwords: Mutex::new(HashMap::new()),

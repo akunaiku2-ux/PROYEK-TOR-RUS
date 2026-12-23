@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use torrent_engine::adapter::{Engine, EngineError};
@@ -19,6 +20,8 @@ use crate::{add_err, engine_err, locked, summary};
 const METADATA_WAIT: Duration = Duration::from_secs(30);
 const METADATA_STEP: Duration = Duration::from_millis(250);
 const MAX_MAGNET_CHARS: usize = 8192;
+/// Most buckets a piece map returns, so a seek bar query stays small.
+const MAX_PIECE_BUCKETS: usize = 4096;
 
 /// Where a new torrent comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +92,39 @@ pub struct TorrentDetail {
     pub no_seed: bool,
     pub download_limit_bps: Option<u64>,
     pub upload_limit_bps: Option<u64>,
+}
+
+/// Piece states of one file, grouped into buckets for a seek bar. Each bucket is `0` when none of
+/// its pieces are there, `1` when some are, and `2` when all are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilePieceMap {
+    pub file_index: u32,
+    /// Pieces that hold the file, before grouping.
+    pub piece_count: u32,
+    pub buckets: Vec<u8>,
+}
+
+/// Groups piece flags into at most `buckets` buckets, in piece order.
+pub(crate) fn bucketize(have: &[bool], buckets: usize) -> Vec<u8> {
+    if have.is_empty() || buckets == 0 {
+        return Vec::new();
+    }
+    let count = buckets.min(have.len());
+    (0..count)
+        .map(|b| {
+            let start = b * have.len() / count;
+            let end = ((b + 1) * have.len() / count).max(start + 1);
+            let slice = &have[start..end];
+            let got = slice.iter().filter(|h| **h).count();
+            if got == 0 {
+                0
+            } else if got == slice.len() {
+                2
+            } else {
+                1
+            }
+        })
+        .collect()
 }
 
 /// Share rule of one torrent. `None` means unlimited.
@@ -201,6 +237,55 @@ async fn wait_for_preview(session: &Engine, id: &str) -> Result<TorrentPreview, 
 }
 
 impl TorrentEngine {
+    /// The platform reports whether the app is in front. In the background, RSS feeds poll at
+    /// twice their interval.
+    pub fn on_app_foreground(&self, is_foreground: bool) {
+        self.foreground.store(is_foreground, Ordering::Relaxed);
+    }
+
+    /// Multiplier for the RSS poll interval: 1 in front, 2 in the background.
+    pub(crate) fn poll_scale(&self) -> u64 {
+        if self.foreground.load(Ordering::Relaxed) {
+            1
+        } else {
+            2
+        }
+    }
+
+    /// Caps the stream cache, in bytes. The next cache sweep applies it.
+    pub fn set_stream_cache_quota_bytes(&self, bytes: u64) -> Result<(), TorrentCoreError> {
+        let value = i64::try_from(bytes);
+        let value = value.map_err(|_| invalid("stream cache quota"))?;
+        self.set_setting("stream_cache_quota_bytes", serde_json::json!(value))
+    }
+
+    /// Piece states of one file of a torrent, grouped into at most `max_buckets` buckets.
+    pub fn get_piece_map_for_file(
+        &self,
+        id: &str,
+        file_index: u32,
+        max_buckets: u32,
+    ) -> Result<FilePieceMap, TorrentCoreError> {
+        let buckets = usize::try_from(max_buckets).unwrap_or(usize::MAX);
+        if buckets == 0 || buckets > MAX_PIECE_BUCKETS {
+            return Err(invalid("piece buckets"));
+        }
+        let (session, hash) = self.known_id(id)?;
+        let index = usize::try_from(file_index).unwrap_or(usize::MAX);
+        let (first, last) = session
+            .file_piece_range(&hash, index)
+            .map_err(|e| engine_err(&e))?;
+        let have = session.have_pieces(&hash).map_err(|e| engine_err(&e))?;
+        let span: Vec<bool> = (first..=last)
+            .map(|p| have.get(p).copied().unwrap_or(false))
+            .collect();
+        Ok(FilePieceMap {
+            file_index,
+            piece_count: u32::try_from(span.len()).unwrap_or(u32::MAX),
+            buckets: bucketize(&span, buckets),
+        })
+    }
+
     /// Reads a magnet's files without keeping the torrent. Needs a running session.
     pub async fn inspect_magnet(&self, uri: &str) -> Result<TorrentPreview, TorrentCoreError> {
         if uri.is_empty() || uri.len() > MAX_MAGNET_CHARS {
@@ -490,6 +575,14 @@ mod tests {
         let timed = rule(None, Some(60), false);
         assert!(seeding_must_stop(timed, 0, 100, 60));
         assert!(!seeding_must_stop(timed, 0, 100, 59));
+    }
+
+    #[test]
+    fn buckets_show_none_some_or_all() {
+        assert_eq!(bucketize(&[true, true, false, false], 2), vec![2, 0]);
+        assert_eq!(bucketize(&[true, false, true, true], 2), vec![1, 2]);
+        assert_eq!(bucketize(&[true, false], 9), vec![2, 0]);
+        assert!(bucketize(&[], 4).is_empty());
     }
 
     #[test]

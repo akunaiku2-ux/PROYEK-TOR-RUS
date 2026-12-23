@@ -240,6 +240,14 @@ pub struct FileDetailRecord {
     pub priority: FilePriority,
 }
 
+/// Piece states of one file. Each bucket is `0` none there, `1` some there, `2` all there.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FilePieceMapRecord {
+    pub file_index: u32,
+    pub piece_count: u32,
+    pub buckets: Vec<u8>,
+}
+
 /// Details of one torrent: summary, files, uploaded bytes and limits.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct TorrentDetailRecord {
@@ -874,6 +882,38 @@ impl TorrentEngine {
             Ok(self
                 .inner
                 .set_torrent_speed_limits(&id, max_dl_bps, max_ul_bps)?)
+        })
+    }
+
+    /// Platform hint. `false` in the background, where RSS polls at twice its interval.
+    pub fn on_app_foreground(&self, is_foreground: bool) -> Result<(), FfiError> {
+        guard(|| {
+            self.inner.on_app_foreground(is_foreground);
+            Ok(())
+        })
+    }
+
+    /// Caps the stream cache, in bytes.
+    pub fn set_stream_cache_quota_bytes(&self, bytes: u64) -> Result<(), FfiError> {
+        guard(|| Ok(self.inner.set_stream_cache_quota_bytes(bytes)?))
+    }
+
+    /// Piece states of one file, grouped into at most `max_buckets` buckets for a seek bar.
+    pub fn get_piece_map_for_file(
+        &self,
+        id: String,
+        file_index: u32,
+        max_buckets: u32,
+    ) -> Result<FilePieceMapRecord, FfiError> {
+        guard(|| {
+            let map = self
+                .inner
+                .get_piece_map_for_file(&id, file_index, max_buckets)?;
+            Ok(FilePieceMapRecord {
+                file_index: map.file_index,
+                piece_count: map.piece_count,
+                buckets: map.buckets,
+            })
         })
     }
 

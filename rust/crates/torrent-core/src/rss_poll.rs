@@ -27,11 +27,17 @@ pub(crate) struct Planned {
 /// Whether a feed is due at `now_ms`. Disabled feeds are never due. A feed never polled is due.
 /// The interval is clamped to the minimum (BAB 11).
 pub(crate) fn is_due(row: &RssFeedRow, now_ms: i64) -> bool {
+    is_due_scaled(row, now_ms, 1)
+}
+
+/// Like [`is_due`], with the clamped interval multiplied by `scale` (2 in the background).
+pub(crate) fn is_due_scaled(row: &RssFeedRow, now_ms: i64, scale: u64) -> bool {
     if !row.is_enabled {
         return false;
     }
     let requested = u64::try_from(row.poll_interval_secs).unwrap_or(0);
-    let interval_secs = torrent_rss::effective_poll_interval_secs(requested);
+    let base = torrent_rss::effective_poll_interval_secs(requested);
+    let interval_secs = base.saturating_mul(scale);
     let interval_ms = i64::try_from(interval_secs.saturating_mul(1000)).unwrap_or(i64::MAX);
     match row.last_poll_at_ms {
         None => true,
@@ -111,7 +117,8 @@ impl TorrentEngine {
         let now = now_ms();
         let rows = rss::list_feeds(&self.db).map_err(db_err)?;
         let mut total = 0u32;
-        for row in rows.iter().filter(|row| is_due(row, now)) {
+        let scale = self.poll_scale();
+        for row in rows.iter().filter(|row| is_due_scaled(row, now, scale)) {
             if let Ok(stored) = self.poll_feed(row).await {
                 total = total.saturating_add(stored);
             }
