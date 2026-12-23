@@ -4,8 +4,8 @@
 //! `FfiError::Internal` (9001) with no internal detail. Records use `u64` for byte counts and
 //! `u32` for indices. Paths cross as UTF-8 `String`s.
 //!
-//! This surface maps the facade that exists today in `torrent-core`. Session-backed methods
-//! (torrents, streams, RSS, storage) join it as the facade grows.
+//! The facade's session calls are async. `TorrentEngine` owns a Tokio runtime and blocks on them,
+//! so the Kotlin side calls plain functions from a background dispatcher.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -22,6 +22,7 @@ pub enum FfiError {
     NotFound,
     Storage,
     Network,
+    NotStarted,
     Internal,
 }
 
@@ -31,6 +32,7 @@ impl FfiError {
         match self {
             Self::InvalidConfig => 1001,
             Self::UnsupportedTls => 1002,
+            Self::NotStarted => 1003,
             Self::InvalidInput => 2001,
             Self::NotFound => 2002,
             Self::Storage => 3001,
@@ -45,6 +47,7 @@ impl std::fmt::Display for FfiError {
         let text = match self {
             Self::InvalidConfig => "invalid configuration",
             Self::UnsupportedTls => "requested TLS mode is not available in this build",
+            Self::NotStarted => "session not started",
             Self::InvalidInput => "invalid input",
             Self::NotFound => "not found",
             Self::Storage => "storage error",
@@ -66,6 +69,7 @@ impl From<torrent_core::TorrentCoreError> for FfiError {
             torrent_core::TorrentCoreError::NotFound => Self::NotFound,
             torrent_core::TorrentCoreError::Storage => Self::Storage,
             torrent_core::TorrentCoreError::Network => Self::Network,
+            torrent_core::TorrentCoreError::NotStarted => Self::NotStarted,
             torrent_core::TorrentCoreError::Internal => Self::Internal,
         }
     }
@@ -123,10 +127,22 @@ pub struct NetworkDiagnostics {
     pub network_state: Option<NetworkState>,
 }
 
+/// One torrent as the app lists it. `id` is the info hash, lowercase hex.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TorrentSummary {
+    pub id: String,
+    pub paused: bool,
+    pub finished: bool,
+    pub progress_bytes: u64,
+    pub total_bytes: u64,
+    pub live_peers: u32,
+}
+
 /// The engine handle held by the app. Methods take `&self`, so the handle is shared with `Arc`.
 #[derive(uniffi::Object)]
 pub struct TorrentEngine {
     inner: torrent_core::TorrentEngine,
+    runtime: tokio::runtime::Runtime,
 }
 
 fn core_tls(tls: TlsMode) -> torrent_core::TlsMode {
@@ -154,9 +170,20 @@ fn ffi_network(state: torrent_core::NetworkState) -> NetworkState {
     }
 }
 
+fn ffi_summary(summary: torrent_core::TorrentSummary) -> TorrentSummary {
+    TorrentSummary {
+        id: summary.id,
+        paused: summary.paused,
+        finished: summary.finished,
+        progress_bytes: summary.progress_bytes,
+        total_bytes: summary.total_bytes,
+        live_peers: summary.live_peers,
+    }
+}
+
 #[uniffi::export]
 impl TorrentEngine {
-    /// Validates the configuration and creates the engine.
+    /// Validates the configuration and creates the engine. The session is not started yet.
     #[uniffi::constructor]
     pub fn new(config: CoreConfig) -> Result<Arc<Self>, FfiError> {
         guard(|| {
@@ -164,7 +191,11 @@ impl TorrentEngine {
                 data_dir: PathBuf::from(config.data_dir),
                 tls: core_tls(config.tls),
             })?;
-            Ok(Arc::new(Self { inner }))
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .map_err(|_| FfiError::Internal)?;
+            Ok(Arc::new(Self { inner, runtime }))
         })
     }
 
@@ -185,6 +216,16 @@ impl TorrentEngine {
                 data_dir_writable: report.data_dir_writable,
             })
         })
+    }
+
+    /// Starts the download session. A second call does nothing.
+    pub fn start(&self) -> Result<(), FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.start())?))
+    }
+
+    /// Stops the session. Safe to call when nothing runs.
+    pub fn shutdown(&self) -> Result<(), FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.shutdown())?))
     }
 
     pub fn notify_network_state(&self, state: NetworkState) -> Result<(), FfiError> {
@@ -222,6 +263,69 @@ impl TorrentEngine {
                 network_state: diag.network_state.map(ffi_network),
             })
         })
+    }
+
+    /// Adds a magnet link and returns the torrent id.
+    pub fn add_magnet(&self, uri: String) -> Result<String, FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.add_magnet(&uri))?))
+    }
+
+    /// Adds a `.torrent` file given as bytes and returns the torrent id.
+    pub fn add_torrent_bytes(&self, bytes: Vec<u8>) -> Result<String, FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.add_torrent_bytes(bytes))?))
+    }
+
+    pub fn list_torrents(&self) -> Result<Vec<TorrentSummary>, FfiError> {
+        guard(|| {
+            Ok(self
+                .inner
+                .list_torrents()?
+                .into_iter()
+                .map(ffi_summary)
+                .collect())
+        })
+    }
+
+    pub fn get_torrent(&self, id: String) -> Result<TorrentSummary, FfiError> {
+        guard(|| Ok(ffi_summary(self.inner.get_torrent(&id)?)))
+    }
+
+    pub fn pause_torrent(&self, id: String) -> Result<(), FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.pause_torrent(&id))?))
+    }
+
+    pub fn resume_torrent(&self, id: String) -> Result<(), FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.resume_torrent(&id))?))
+    }
+
+    /// Removes a torrent. With `delete_files`, its downloaded data goes too.
+    pub fn remove_torrent(&self, id: String, delete_files: bool) -> Result<(), FfiError> {
+        guard(|| {
+            Ok(self
+                .runtime
+                .block_on(self.inner.remove_torrent(&id, delete_files))?)
+        })
+    }
+
+    pub fn pause_all(&self) -> Result<(), FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.pause_all())?))
+    }
+
+    pub fn resume_all(&self) -> Result<(), FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.resume_all())?))
+    }
+
+    /// Download limit for one torrent, in bytes per second. `None` means unlimited.
+    pub fn set_torrent_download_limit(
+        &self,
+        id: String,
+        max_dl_bps: Option<u64>,
+    ) -> Result<(), FfiError> {
+        guard(|| Ok(self.inner.set_torrent_download_limit(&id, max_dl_bps)?))
+    }
+
+    pub fn set_sequential_mode(&self, id: String, enabled: bool) -> Result<(), FfiError> {
+        guard(|| Ok(self.inner.set_sequential_mode(&id, enabled)?))
     }
 }
 
@@ -292,6 +396,22 @@ mod tests {
         );
         engine.clear_logs().expect("clear");
         assert_eq!(engine.recent_logs(5), Ok(Vec::new()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn torrent_calls_before_start_report_code_1003() {
+        let dir = std::env::temp_dir().join(format!("alirin-ffi-start-{}", std::process::id()));
+        let engine = TorrentEngine::new(config(&dir.to_string_lossy())).expect("engine");
+        let err = engine.list_torrents().err().expect("error");
+        assert_eq!(err.code(), 1003);
+        engine.start().expect("start");
+        assert_eq!(engine.list_torrents(), Ok(Vec::new()));
+        assert_eq!(
+            engine.add_torrent_bytes(b"not a torrent".to_vec()).err().map(|e| e.code()),
+            Some(2001)
+        );
+        engine.shutdown().expect("shutdown");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

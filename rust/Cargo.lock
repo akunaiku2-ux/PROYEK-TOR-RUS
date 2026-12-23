@@ -3361,6 +3361,7 @@ name = "torrent-core"
 version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
+ "tokio",
  "torrent-db",
  "torrent-diag",
  "torrent-engine",
@@ -3407,6 +3408,7 @@ dependencies = [
 name = "torrent-ffi"
 version = "0.1.0"
 dependencies = [
+ "tokio",
  "torrent-core",
  "uniffi",
 ]

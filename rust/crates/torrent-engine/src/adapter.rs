@@ -295,6 +295,14 @@ impl Engine {
         Ok(hash)
     }
 
+    /// Info hashes of every torrent the session holds, in no particular order.
+    pub fn info_hashes(&self) -> Vec<String> {
+        match self.handles.lock() {
+            Ok(handles) => handles.keys().cloned().collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
     fn handle(&self, hash: &str) -> Result<Arc<ManagedTorrent>> {
         self.handles
             .lock()

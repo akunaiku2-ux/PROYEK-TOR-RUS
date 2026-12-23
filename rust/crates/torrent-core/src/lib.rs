@@ -4,9 +4,11 @@
 //! `axum` or `hyper` type may appear in them (BAB 13).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use torrent_diag::{DEFAULT_LOG_CAPACITY, RingLogger};
+use torrent_engine::adapter::{Engine, EngineConfig, EngineError};
+use torrent_engine::policy::MseMode;
 
 /// Errors crossing the facade. Codes are stable (`docs/contracts/events-and-errors.md`).
 /// Messages never contain paths, tokens or IP addresses.
@@ -26,6 +28,8 @@ pub enum TorrentCoreError {
     Network,
     #[error("internal error")]
     Internal,
+    #[error("session not started")]
+    NotStarted,
 }
 
 impl TorrentCoreError {
@@ -38,6 +42,7 @@ impl TorrentCoreError {
             Self::NotFound => 2002,
             Self::Storage => 3001,
             Self::Network => 4001,
+            Self::NotStarted => 1003,
             Self::Internal => 9001,
         }
     }
@@ -111,14 +116,70 @@ pub struct NetworkDiagnostics {
     pub network_state: Option<NetworkState>,
 }
 
-/// The engine facade. The session itself starts with the rest of the facade; for now this holds
-/// the configuration, the platform network state, and the redacted log buffer.
-#[derive(Debug)]
+/// One torrent as the app lists it. `id` is the info hash, lowercase hex.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TorrentSummary {
+    pub id: String,
+    pub paused: bool,
+    pub finished: bool,
+    /// Verified bytes only (HC-13), never file sizes on disk.
+    pub progress_bytes: u64,
+    pub total_bytes: u64,
+    pub live_peers: u32,
+}
+
+/// Largest `.torrent` file the facade accepts (16 MiB).
+pub const MAX_TORRENT_FILE_BYTES: usize = 16 * 1024 * 1024;
+
+/// The engine facade. It holds the configuration, the platform network state, the redacted log
+/// buffer, and the session once [`TorrentEngine::start`] has run.
 pub struct TorrentEngine {
     data_dir: PathBuf,
     tls: TlsMode,
     network: Mutex<Option<NetworkState>>,
     logs: Mutex<RingLogger>,
+    session: Mutex<Option<Arc<Engine>>>,
+}
+
+impl std::fmt::Debug for TorrentEngine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TorrentEngine")
+            .field("data_dir", &self.data_dir)
+            .field("tls", &self.tls)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Maps an engine error to the facade. Engine messages are not forwarded (they may hold paths).
+fn engine_err(error: &EngineError) -> TorrentCoreError {
+    match error {
+        EngineError::Unknown(_) => TorrentCoreError::NotFound,
+        EngineError::NotResolved(_) | EngineError::PrivateTorrent(_) => {
+            TorrentCoreError::InvalidInput("torrent refuses this operation now".to_owned())
+        }
+        EngineError::Engine(_) | EngineError::Registry(_) => TorrentCoreError::Internal,
+    }
+}
+
+/// A source the engine rejected is bad input. Other failures keep their meaning.
+fn add_err(error: &EngineError) -> TorrentCoreError {
+    match error {
+        EngineError::Engine(_) => {
+            TorrentCoreError::InvalidInput("torrent source rejected".to_owned())
+        }
+        other => engine_err(other),
+    }
+}
+
+/// Accepts exactly 40 hex digits and returns them in lowercase.
+fn parse_info_hash(id: &str) -> Result<String, TorrentCoreError> {
+    if id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(id.to_ascii_lowercase())
+    } else {
+        Err(TorrentCoreError::InvalidInput(
+            "torrent id must be 40 hex digits".to_owned(),
+        ))
+    }
 }
 
 /// Maps a poisoned lock to an internal error instead of panicking (HC-08).
@@ -142,7 +203,161 @@ impl TorrentEngine {
             tls: config.tls,
             network: Mutex::new(None),
             logs: Mutex::new(RingLogger::new(DEFAULT_LOG_CAPACITY, true)),
+            session: Mutex::new(None),
         })
+    }
+
+    /// Starts the download session under `data_dir/downloads`. Calling it again while a session
+    /// runs does nothing. Incoming connections and DHT are off for now (see the facade notes).
+    pub async fn start(&self) -> Result<(), TorrentCoreError> {
+        if locked(&self.session)?.is_some() {
+            return Ok(());
+        }
+        let downloads = self.data_dir.join("downloads");
+        std::fs::create_dir_all(&downloads).map_err(|_| TorrentCoreError::Storage)?;
+        let engine = Engine::start(EngineConfig {
+            output_dir: downloads,
+            mse: MseMode::Enabled,
+            listen: None,
+            dht: false,
+            proxy: None,
+            stream: None,
+        })
+        .await
+        .map_err(|e| engine_err(&e))?;
+        *locked(&self.session)? = Some(Arc::new(engine));
+        Ok(())
+    }
+
+    /// Stops the session and drops it. Safe to call when nothing runs.
+    pub async fn shutdown(&self) -> Result<(), TorrentCoreError> {
+        let session = locked(&self.session)?.take();
+        if let Some(engine) = session {
+            engine.shutdown().await;
+        }
+        Ok(())
+    }
+
+    fn session(&self) -> Result<Arc<Engine>, TorrentCoreError> {
+        locked(&self.session)?
+            .clone()
+            .ok_or(TorrentCoreError::NotStarted)
+    }
+
+    /// Checks the id and that the session holds the torrent. Returns the lowercase hash.
+    fn known_id(&self, id: &str) -> Result<(Arc<Engine>, String), TorrentCoreError> {
+        let hash = parse_info_hash(id)?;
+        let session = self.session()?;
+        if session.info_hashes().contains(&hash) {
+            Ok((session, hash))
+        } else {
+            Err(TorrentCoreError::NotFound)
+        }
+    }
+
+    /// Adds a magnet link and returns the torrent id (its info hash).
+    pub async fn add_magnet(&self, uri: &str) -> Result<String, TorrentCoreError> {
+        if uri.is_empty() || uri.len() > 8192 {
+            return Err(TorrentCoreError::InvalidInput("magnet link length".to_owned()));
+        }
+        let session = self.session()?;
+        session.add_magnet(uri, false).await.map_err(|e| add_err(&e))
+    }
+
+    /// Adds a `.torrent` file given as bytes and returns the torrent id.
+    pub async fn add_torrent_bytes(&self, bytes: Vec<u8>) -> Result<String, TorrentCoreError> {
+        if bytes.is_empty() || bytes.len() > MAX_TORRENT_FILE_BYTES {
+            return Err(TorrentCoreError::InvalidInput("torrent file size".to_owned()));
+        }
+        let session = self.session()?;
+        session
+            .add_torrent_bytes(bytes, false)
+            .await
+            .map_err(|e| add_err(&e))
+    }
+
+    /// Every torrent in the session, with verified progress.
+    pub fn list_torrents(&self) -> Result<Vec<TorrentSummary>, TorrentCoreError> {
+        let session = self.session()?;
+        let mut out = Vec::new();
+        for hash in session.info_hashes() {
+            out.push(summary(&session, hash)?);
+        }
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(out)
+    }
+
+    /// One torrent's summary.
+    pub fn get_torrent(&self, id: &str) -> Result<TorrentSummary, TorrentCoreError> {
+        let (session, hash) = self.known_id(id)?;
+        summary(&session, hash)
+    }
+
+    pub async fn pause_torrent(&self, id: &str) -> Result<(), TorrentCoreError> {
+        let (session, hash) = self.known_id(id)?;
+        session.pause(&hash).await.map_err(|e| engine_err(&e))
+    }
+
+    pub async fn resume_torrent(&self, id: &str) -> Result<(), TorrentCoreError> {
+        let (session, hash) = self.known_id(id)?;
+        session.unpause(&hash).await.map_err(|e| engine_err(&e))
+    }
+
+    /// Removes a torrent. With `delete_files`, its downloaded data goes too.
+    pub async fn remove_torrent(
+        &self,
+        id: &str,
+        delete_files: bool,
+    ) -> Result<(), TorrentCoreError> {
+        let (session, hash) = self.known_id(id)?;
+        session
+            .remove(&hash, delete_files)
+            .await
+            .map_err(|e| engine_err(&e))
+    }
+
+    /// Pauses every torrent. Stops at the first failure.
+    pub async fn pause_all(&self) -> Result<(), TorrentCoreError> {
+        let session = self.session()?;
+        for hash in session.info_hashes() {
+            session.pause(&hash).await.map_err(|e| engine_err(&e))?;
+        }
+        Ok(())
+    }
+
+    /// Resumes every torrent. Stops at the first failure.
+    pub async fn resume_all(&self) -> Result<(), TorrentCoreError> {
+        let session = self.session()?;
+        for hash in session.info_hashes() {
+            session.unpause(&hash).await.map_err(|e| engine_err(&e))?;
+        }
+        Ok(())
+    }
+
+    /// Download limit for one torrent, in bytes per second. `None` means unlimited.
+    pub fn set_torrent_download_limit(
+        &self,
+        id: &str,
+        max_dl_bps: Option<u64>,
+    ) -> Result<(), TorrentCoreError> {
+        let (session, hash) = self.known_id(id)?;
+        let limit = match max_dl_bps {
+            None => None,
+            Some(bps) => Some(u32::try_from(bps).map_err(|_| {
+                TorrentCoreError::InvalidInput("download limit above 4 GiB/s".to_owned())
+            })?),
+        };
+        session
+            .set_download_limit(&hash, limit)
+            .map_err(|e| engine_err(&e))
+    }
+
+    /// Sequential download for one torrent: pieces in order, for playback or previews.
+    pub fn set_sequential_mode(&self, id: &str, enabled: bool) -> Result<(), TorrentCoreError> {
+        let (session, hash) = self.known_id(id)?;
+        session
+            .set_sequential(&hash, enabled)
+            .map_err(|e| engine_err(&e))
     }
 
     /// Records the network class the platform reports (BAB 13.2). The wifi-only policy reads it.
@@ -226,6 +441,19 @@ impl TorrentEngine {
             data_dir_writable: dir_accepts_writes(&self.data_dir),
         })
     }
+}
+
+fn summary(session: &Engine, hash: String) -> Result<TorrentSummary, TorrentCoreError> {
+    let progress = session.progress(&hash).map_err(|e| engine_err(&e))?;
+    let paused = session.is_paused(&hash).map_err(|e| engine_err(&e))?;
+    Ok(TorrentSummary {
+        id: hash,
+        paused,
+        finished: progress.finished,
+        progress_bytes: progress.progress_bytes,
+        total_bytes: progress.total_bytes,
+        live_peers: progress.live_peers,
+    })
 }
 
 /// Writes and removes a small probe file. The name carries the process id, so concurrent
@@ -342,6 +570,35 @@ mod tests {
         assert!(diag.sqlite_ok);
         assert!(diag.engine_version.contains("rqbit 9.1.0 @088b5c98"));
         assert_eq!(diag.network_state, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn torrent_calls_need_a_started_session() {
+        let (engine, dir) = engine_in_temp("needs-start");
+        let known = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(engine.list_torrents(), Err(TorrentCoreError::NotStarted));
+        assert_eq!(engine.get_torrent(known), Err(TorrentCoreError::NotStarted));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn started_session_lists_nothing_and_rejects_bad_input() {
+        let (engine, dir) = engine_in_temp("session");
+        engine.start().await.unwrap();
+        engine.start().await.unwrap();
+        assert_eq!(engine.list_torrents(), Ok(Vec::new()));
+        let bad_bytes = engine.add_torrent_bytes(b"not a torrent".to_vec()).await;
+        assert_eq!(bad_bytes.unwrap_err().code(), 2001);
+        assert_eq!(engine.get_torrent("zz").unwrap_err().code(), 2001);
+        let unknown = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(engine.get_torrent(unknown), Err(TorrentCoreError::NotFound));
+        assert_eq!(
+            engine.pause_torrent(unknown).await,
+            Err(TorrentCoreError::NotFound)
+        );
+        engine.shutdown().await.unwrap();
+        assert_eq!(engine.list_torrents(), Err(TorrentCoreError::NotStarted));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -24,12 +24,18 @@
   `engine_version()`, `self_check() -> SelfCheckReport`, `notify_network_state(NetworkState)`,
   `network_state() -> Option<NetworkState>`, `is_paused_by_network_policy(wifi_only)`, `log_line(line)`,
   `recent_logs(limit: u32) -> Vec<String>`, `clear_logs()`, `get_network_diagnostics() -> NetworkDiagnostics`.
-- Records: `CoreConfig { data_dir: String, tls: TlsMode }`, `SelfCheckReport`, `NetworkDiagnostics`.
+  Session: `start()`, `shutdown()`, `add_magnet(uri) -> String`, `add_torrent_bytes(bytes) -> String`,
+  `list_torrents()`, `get_torrent(id)`, `pause_torrent(id)`, `resume_torrent(id)`,
+  `remove_torrent(id, delete_files)`, `pause_all()`, `resume_all()`,
+  `set_torrent_download_limit(id, max_dl_bps: u64?)`, `set_sequential_mode(id, enabled)`.
+  A torrent `id` is its info hash (40 lowercase hex). Session calls before `start()` return code 1003.
+- Records: `CoreConfig { data_dir: String, tls: TlsMode }`, `SelfCheckReport`, `NetworkDiagnostics`,
+  `TorrentSummary { id, paused, finished, progress_bytes, total_bytes, live_peers }`.
 - Enums: `TlsMode`, `NetworkState`.
 - `FfiError` is a flat error. Its message starts with the stable code, for example `1001 invalid configuration`.
 
-Not yet exported (the facade does not have them): session methods, streams, RSS, storage, the event
-bus (`Weak` listener), and the raw file descriptor helper.
+Not yet exported: streams, RSS, HTTP downloads, storage budget, proxies, playback history, settings and
+config import/export, the event bus (`Weak` listener), and the raw file descriptor helper.
 
 Deviation from `events-and-errors.md`: `get_redacted_logs` is `recent_logs` and returns `Vec<String>`,
 not `Vec<LogEntry>`. Needs a contract change issue before a consumer depends on it.
