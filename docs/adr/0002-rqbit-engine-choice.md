@@ -55,6 +55,9 @@ Rejected: `ikatson/rqbit` `main` (missing the 9.1.0 features listed above; fallb
 ## Revision (M2): DNS pinning and proxy in the fork's HTTP client
 
 - Status: Revised (M2). The fork patch below is **pending**; it is not yet in the pinned SHA.
+- Superseded in part by "Final state (M2 completion)" below: the DNS decision (items 1 and 3)
+  no longer applies. The fork's HTTP client is not patched for DNS. Hostnames are served by the
+  engine fallback, which pins addresses. Items 2 (proxy) and the wiring below still apply.
 - Owner: AGENT-CORE
 
 ### Why
@@ -80,7 +83,8 @@ native web seeds. Proxy support (SOCKS5 and HTTP) for web seeds was also chosen 
   (`EngineConfig::proxy`) reaches every `PieceJob` through `webseed_fallback::run` (done in M2).
 
 ### Consequences
-- The rebinding gap is open until the fork patch is merged and the pinned SHA is updated.
+- (Superseded by "Final state (M2 completion)".) The rebinding gap is closed by the engine fallback
+  for hostnames. Native web seeds accept public IP literals only.
 - With an HTTP proxy, the proxy resolves names itself, so pinning cannot be enforced on that path.
   SOCKS5 with pinned addresses sends the checked IP to the proxy.
 
@@ -98,9 +102,9 @@ native web seeds. Proxy support (SOCKS5 and HTTP) for web seeds was also chosen 
 - Known limits: `windows/` (AGENT-UI) is a separate workspace, so the `[patch]` does not reach it.
   Its build needs the same prepare step. `windows-core-check` no longer uses `--locked`, because the
   lock changes with the patch; the `lockfile` job resolves it.
-- The DNS rebinding gap in ADR-0006 stays open until the engine calls the fetcher through
-  `store_verified_piece` and the web seed client in the fork pins addresses. This patch does not
-  add pinning yet.
+- (Superseded by "Final state (M2 completion)".) The DNS rebinding gap in ADR-0006 is closed for
+  hostnames by the engine fallback, which pins the addresses it checked. The fork's client is not
+  patched for DNS.
 
 ### Final state (M2 completion)
 - The fork's native web seed path is limited to public IP literals (`native_web_seed_allowed`).
