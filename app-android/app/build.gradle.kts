@@ -36,6 +36,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    lint {
+        // CI-generated UniFFI bindings (src/main/java/uniffi/**) are build artifacts.
+        lintConfig = file("lint.xml")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true

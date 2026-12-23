@@ -87,10 +87,13 @@ jobs:
           LINT=$?
           gradle -p app-android :app:assembleDebug > /tmp/assemble.log 2>&1
           ASSEMBLE=$?
+          gradle -p app-android :app:assembleRelease > /tmp/release.log 2>&1
+          RELEASE=$?
           set -e
           echo "test=$TEST" >> "$GITHUB_OUTPUT"
           echo "lint=$LINT" >> "$GITHUB_OUTPUT"
           echo "assemble=$ASSEMBLE" >> "$GITHUB_OUTPUT"
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
 
       - name: Publish report
         if: always()
@@ -101,6 +104,7 @@ jobs:
             echo "- :app:testDebugUnitTest: **$([ "${{ steps.build.outputs.test }}" = "0" ] && echo PASS || echo FAIL)**"
             echo "- :app:lintDebug: **$([ "${{ steps.build.outputs.lint }}" = "0" ] && echo PASS || echo FAIL)**"
             echo "- :app:assembleDebug: **$([ "${{ steps.build.outputs.assemble }}" = "0" ] && echo PASS || echo FAIL)**"
+            echo "- :app:assembleRelease (exercises src/release seam + R8): **$([ "${{ steps.build.outputs.release }}" = "0" ] && echo PASS || echo FAIL)**"
             echo ""
             echo "<details><summary>test log (tail)</summary>"
             echo ""
@@ -136,6 +140,7 @@ jobs:
           squash test /tmp/test.log
           squash lint /tmp/lint.log
           squash assemble /tmp/assemble.log
+          squash release /tmp/release.log
           # PR comment via JSON payload (same pattern as ci-windows-debug.yml).
           if [ -n "${{ github.event.pull_request.number }}" ]; then
             python3 -c "import json,sys; json.dump({'body': open('report-clean.md').read()}, open('payload.json','w'))"
