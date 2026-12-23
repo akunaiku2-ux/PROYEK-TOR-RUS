@@ -22,6 +22,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch rqbit and apply patches
+        run: bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
@@ -39,6 +41,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch rqbit and apply patches
+        run: bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: aarch64-linux-android
@@ -90,6 +94,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+      - name: Fetch rqbit and apply patches
+        shell: bash
+        run: bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
       # Toolchain pinned to 1.100.1 (ADR-0004) instead of @master, so this check is reproducible.
       - name: Install Rust toolchain (MSVC)
         uses: dtolnay/rust-toolchain@1.100.1
@@ -104,7 +111,8 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cargo check --manifest-path rust/Cargo.toml --target x86_64-pc-windows-msvc -p torrent-core --locked 2>&1 | tee "ci-win.txt"
+          # No --locked: the patched rqbit changes Cargo.lock; the lockfile job resolves it.
+          cargo check --manifest-path rust/Cargo.toml --target x86_64-pc-windows-msvc -p torrent-core 2>&1 | tee "ci-win.txt"
       - name: Post windows-core-check output to the pull request on failure
         if: failure() && github.event.pull_request.number != ''
         env:

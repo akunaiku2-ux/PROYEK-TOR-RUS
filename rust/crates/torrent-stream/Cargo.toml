@@ -9,3 +9,10 @@ description = "Loopback range server, stream-only cache and subtitles (BAB 10)."
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[dependencies]
+getrandom = "0.2"
+percent-encoding = "2"
+subtle = "2.6"
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }

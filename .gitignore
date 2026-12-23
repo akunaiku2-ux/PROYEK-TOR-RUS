@@ -26,3 +26,6 @@ Thumbs.db
 app-android/build/
 app-android/.gradle/
 windows/target/
+
+# Pinned rqbit source with alirin patches, fetched by scripts/prepare-rqbit.sh (ADR-0002)
+third_party/

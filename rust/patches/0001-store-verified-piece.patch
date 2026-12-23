@@ -1,0 +1,74 @@
+From 47ab7f58054e9e963d2dd48625c511e024552276 Mon Sep 17 00:00:00 2001
+From: alirin <alirin@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 13:36:12 +0000
+Subject: [PATCH] alirin: store_verified_piece for pieces verified outside the
+ engine
+
+---
+ crates/librqbit/src/piece_tracker.rs          | 11 ++++++++
+ .../src/torrent_state/live/web_seed.rs        | 27 +++++++++++++++++++
+ 2 files changed, 38 insertions(+)
+
+diff --git a/crates/librqbit/src/piece_tracker.rs b/crates/librqbit/src/piece_tracker.rs
+index 7b7bb32b..61977796 100644
+--- a/crates/librqbit/src/piece_tracker.rs
++++ b/crates/librqbit/src/piece_tracker.rs
+@@ -206,6 +206,17 @@ impl PieceTracker {
+     }
+ 
+     /// Reserve a piece: remove from queue, add to inflight.
++    /// Reserves `piece` for `peer` if it is neither downloaded nor in flight. Used to inject a
++    /// piece that the caller verified itself (see `TorrentStateLive::store_verified_piece`).
++    /// Returns `false` when the piece is not available.
++    pub fn reserve_specific(&mut self, piece: ValidPieceIndex, peer: PeerHandle) -> bool {
++        if self.chunks.is_piece_have(piece) || self.inflight.contains_key(&piece) {
++            return false;
++        }
++        let _ = self.reserve_piece(piece, peer);
++        true
++    }
++
+     fn reserve_piece(&mut self, piece: ValidPieceIndex, peer: PeerHandle) -> AcquireResult {
+         self.chunks.reserve_needed_piece(piece);
+         self.inflight.insert(
+diff --git a/crates/librqbit/src/torrent_state/live/web_seed.rs b/crates/librqbit/src/torrent_state/live/web_seed.rs
+index 55ccf237..a50f0f3f 100644
+--- a/crates/librqbit/src/torrent_state/live/web_seed.rs
++++ b/crates/librqbit/src/torrent_state/live/web_seed.rs
+@@ -160,6 +160,33 @@ impl TorrentStateLive {
+         self.web_seeds.iter().map(|w| w.stats()).collect()
+     }
+ 
++    /// Writes a piece that the caller has already verified against the torrent's piece hash
++    /// (alirin patch, M2). The piece is reserved for a handle of its own, written through the
++    /// same path as a web seed's piece, and released again if writing fails. A piece that is
++    /// complete or in flight is refused.
++    pub async fn store_verified_piece(&self, index: u32, bytes: &[u8]) -> anyhow::Result<()> {
++        let piece = self
++            .lengths
++            .validate_piece_index(index)
++            .context("no such piece")?;
++        let handle = web_seed_handle(self.web_seeds.len() + 1);
++        let reserved = {
++            let mut g = self.lock_write("store_verified_piece");
++            g.get_pieces_mut()?.reserve_specific(piece, handle)
++        };
++        if !reserved {
++            bail!("piece {index} is already complete or being downloaded");
++        }
++        let counters = PeerCountersAtomic::default();
++        match self.store_piece(handle, &counters, piece, bytes).await {
++            Ok(()) => Ok(()),
++            Err(e) => {
++                self.release_web_seed_piece(handle);
++                Err(e)
++            }
++        }
++    }
++
+     /// One web seed's loop, while the torrent runs.
+     pub(crate) async fn task_web_seed(
+         self: Arc<Self>,
+-- 
+2.39.5
+

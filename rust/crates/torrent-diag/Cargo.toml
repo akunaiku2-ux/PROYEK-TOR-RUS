@@ -9,3 +9,6 @@ description = "Network diagnostics and redacted logging (BAB 12)."
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[dependencies]
+regex = "1.13"

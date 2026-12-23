@@ -15,12 +15,24 @@ use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, Api, ListenerMode, ListenerOptions,
     ManagedTorrent, PieceOrder, Session, SessionOptions,
 };
+use std::io::SeekFrom;
+
 use thiserror::Error;
-use tokio::sync::broadcast;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt};
+use tokio::sync::{Mutex as AsyncMutex, broadcast};
+use torrent_stream::reader::{PieceSource, PlaybackMode, ReadError};
 
 use crate::events::EngineEvent;
 use crate::policy::{MseMode, tracker_edit_allowed};
 use crate::registry::{Registry, RegistryError};
+use crate::stream_book::{
+    StreamBook, StreamCacheConfig, StreamGuard, lock_budget, now_ms, open_cache_entry, persist,
+};
+use crate::web_sources;
+use torrent_db::Db;
+use torrent_db::repo;
+use torrent_stream::cache_budget::stream_tmp_dir;
+use torrent_stream::cache_policy::clamp_grace;
 
 #[derive(Debug, Error)]
 pub enum EngineError {
@@ -41,6 +53,9 @@ pub enum EngineError {
 
 pub type Result<T> = std::result::Result<T, EngineError>;
 
+/// Longest wait for one `xs=` source before the magnet is added without it.
+const EXACT_SOURCE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Settings applied when the engine starts.
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
@@ -50,6 +65,11 @@ pub struct EngineConfig {
     pub listen: Option<SocketAddr>,
     /// DHT and local service discovery. Off keeps a session hermetic (tests, LAN-only use).
     pub dht: bool,
+    /// Outbound proxy (SOCKS5 or HTTP CONNECT, BAB 9.4) for web seed fallback fetches. `None`
+    /// connects directly.
+    pub proxy: Option<torrent_http::Proxy>,
+    /// Stream cache for stream-only playback (BAB 10.4). `None` disables stream-only torrents.
+    pub stream: Option<StreamCacheConfig>,
 }
 
 /// Byte-level progress of one torrent, as reported by the engine.
@@ -77,6 +97,14 @@ pub struct Engine {
     registry: Registry,
     handles: Mutex<HashMap<String, Arc<ManagedTorrent>>>,
     sources: Mutex<HashMap<String, AddSource>>,
+    /// Hashes with a running fallback web seed task (one per torrent).
+    #[cfg_attr(not(rqbit_patched), allow(dead_code))]
+    fallbacks: Arc<Mutex<HashSet<String>>>,
+    /// Proxy for web seed fallback fetches, from [`EngineConfig::proxy`].
+    #[cfg_attr(not(rqbit_patched), allow(dead_code))]
+    proxy: Option<torrent_http::Proxy>,
+    book: Arc<StreamBook>,
+    stream_cfg: Option<StreamCacheConfig>,
     events: broadcast::Sender<EngineEvent>,
     next_id: AtomicU64,
 }
@@ -87,6 +115,11 @@ impl Engine {
             fastresume: true,
             ..Default::default()
         };
+        // ADR-0006 / ADR-0002 revision: the fork fetches web seeds natively only from public IP
+        // literals. Hostnames go through torrent-webseed, which pins the addresses it checked.
+        let web_seed_guard: Arc<dyn Fn(&url::Url) -> bool + Send + Sync> =
+            Arc::new(|url: &url::Url| torrent_webseed::ssrf_guard::native_web_seed_allowed(url));
+        opts.web_seed_filter = Some(web_seed_guard);
         if !cfg.dht {
             opts.dht = None;
             opts.disable_local_service_discovery = true;
@@ -103,6 +136,10 @@ impl Engine {
                 require_utp: false,
             });
         }
+        let book = Arc::new(StreamBook::new(
+            cfg.stream.is_some(),
+            cfg.stream.as_ref().map_or(0, |s| s.quota_bytes),
+        ));
         let session = Session::new_with_opts(cfg.output_dir, opts)
             .await
             .map_err(|e| EngineError::Engine(e.to_string()))?;
@@ -113,6 +150,10 @@ impl Engine {
             registry: Registry::new(),
             handles: Mutex::new(HashMap::new()),
             sources: Mutex::new(HashMap::new()),
+            fallbacks: Arc::new(Mutex::new(HashSet::new())),
+            proxy: cfg.proxy,
+            book,
+            stream_cfg: cfg.stream,
             events,
             next_id: AtomicU64::new(1),
         })
@@ -131,11 +172,39 @@ impl Engine {
     /// Add a magnet link. Returns the lowercase info-hash hex. Adding an existing torrent is not
     /// an error: the existing handle is returned (concurrent-add safe, see [`Registry`]).
     pub async fn add_magnet(&self, uri: &str, paused: bool) -> Result<String> {
+        let web = web_sources::magnet_web_seeds(uri);
         let opts = AddTorrentOptions {
             paused,
             ..Default::default()
         };
-        self.add(AddSource::Magnet(uri.to_owned()), opts).await
+        // An `xs=` source gives the `.torrent` directly, when its info hash is the magnet's (BAB 8.2).
+        if let Some(bytes) = self.exact_source(uri).await {
+            return self.add(AddSource::Bytes(bytes), opts, web).await;
+        }
+        self.add(AddSource::Magnet(uri.to_owned()), opts, web).await
+    }
+
+    /// The first `xs=` source whose `.torrent` matches the magnet's info hash. A source that
+    /// fails, times out, or names another torrent is skipped.
+    async fn exact_source(&self, uri: &str) -> Option<Vec<u8>> {
+        let expected = librqbit::Magnet::parse(uri).ok()?.as_id20()?.as_string();
+        for raw in web_sources::magnet_exact_sources(uri) {
+            let fetched = tokio::time::timeout(
+                EXACT_SOURCE_TIMEOUT,
+                torrent_webseed::fetch_torrent_file(&raw, self.proxy.clone()),
+            )
+            .await;
+            let Ok(Ok(bytes)) = fetched else {
+                continue;
+            };
+            let matches = librqbit::torrent_from_bytes(&bytes)
+                .map(|meta| meta.info_hash.as_string() == expected)
+                .unwrap_or(false);
+            if matches {
+                return Some(bytes);
+            }
+        }
+        None
     }
 
     /// Add a `.torrent` file from its bytes.
@@ -156,7 +225,7 @@ impl Engine {
             initial_peers: Some(peers),
             ..Default::default()
         };
-        self.add(AddSource::Bytes(bytes), opts).await
+        self.add(AddSource::Bytes(bytes), opts, Vec::new()).await
     }
 
     /// Add a torrent whose data already exists on disk: a seed, or a resume of a ledger entry.
@@ -174,10 +243,15 @@ impl Engine {
             overwrite: true,
             ..Default::default()
         };
-        self.add(AddSource::Bytes(bytes), opts).await
+        self.add(AddSource::Bytes(bytes), opts, Vec::new()).await
     }
 
-    async fn add(&self, source: AddSource, opts: AddTorrentOptions) -> Result<String> {
+    async fn add(
+        &self,
+        source: AddSource,
+        opts: AddTorrentOptions,
+        extra_web: Vec<String>,
+    ) -> Result<String> {
         let add = match &source {
             AddSource::Magnet(uri) => AddTorrent::from_url(uri.clone()),
             AddSource::Bytes(bytes) => AddTorrent::from_bytes(bytes.clone()),
@@ -197,6 +271,13 @@ impl Engine {
             }
         };
         let hash = handle.info_hash().as_string();
+        // Web seeds named by the source (a magnet's `ws=`, a torrent's `url-list`) plus the
+        // caller's extra ones (BAB 8.2).
+        let mut seeds = extra_web;
+        seeds.extend(match &source {
+            AddSource::Magnet(uri) => web_sources::magnet_web_seeds(uri),
+            AddSource::Bytes(bytes) => web_sources::torrent_web_seeds(bytes),
+        });
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         match self.registry.register(&hash, id) {
             Ok(()) | Err(RegistryError::Duplicate(_)) => {}
@@ -210,6 +291,7 @@ impl Engine {
             .lock()
             .map_err(|_| poisoned())?
             .insert(hash.clone(), source);
+        self.arm_webseed_fallback(&hash, seeds);
         Ok(hash)
     }
 
@@ -371,7 +453,7 @@ impl Engine {
             trackers: Some(trackers),
             ..Default::default()
         };
-        let new_hash = self.add(source, opts).await?;
+        let new_hash = self.add(source, opts, Vec::new()).await?;
         if !was_paused {
             self.unpause(&new_hash).await?;
         }
@@ -404,6 +486,450 @@ impl Engine {
     pub async fn shutdown(&self) {
         self.session.stop().await;
     }
+}
+
+/// One file of a torrent, read through librqbit's stream (BAB 10.3). Reads wait for the pieces
+/// they need, so playback starts as soon as the first pieces arrive.
+///
+/// The stream type is generic so this module never has to name librqbit's `FileStream`.
+pub struct TorrentFileSource<S> {
+    stream: AsyncMutex<S>,
+    /// Closes the stream when the source drops (warm-up restore, cache handle).
+    _guard: StreamGuard,
+}
+
+impl<S> PieceSource for TorrentFileSource<S>
+where
+    S: AsyncRead + AsyncSeek + Unpin + Send,
+{
+    async fn read_at(&self, offset: u64, len: usize) -> std::result::Result<Vec<u8>, ReadError> {
+        let mut stream = self.stream.lock().await;
+        stream
+            .seek(SeekFrom::Start(offset))
+            .await
+            .map_err(|e| ReadError::Source(e.to_string()))?;
+        let mut buf = vec![0u8; len];
+        let mut filled = 0;
+        while filled < len {
+            let n = stream
+                .read(&mut buf[filled..])
+                .await
+                .map_err(|e| ReadError::Source(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        buf.truncate(filled);
+        Ok(buf)
+    }
+}
+
+impl Engine {
+    /// Open file `file_index` of a torrent as a stream source. Waits for the initial check, so
+    /// cached pieces are trusted only after they were verified. While the source lives, the file
+    /// is warmed up (BAB 10.3). Dropping the last source of a torrent restores its priorities.
+    pub async fn open_file_source(
+        &self,
+        hash: &str,
+        file_index: usize,
+    ) -> Result<TorrentFileSource<impl AsyncRead + AsyncSeek + Unpin + Send + use<>>> {
+        self.wait_until_initialized(hash).await?;
+        let handle = self.handle(hash)?;
+        let cache_id = if self.book.is_stream_only(hash) {
+            let (budget, cfg, db) = match (
+                self.book.budget(),
+                self.stream_cfg.as_ref(),
+                self.book.ledger(),
+            ) {
+                (Some(b), Some(c), Some(db)) => (b, c, db),
+                _ => return Err(EngineError::Engine(STREAM_NOT_READY.to_owned())),
+            };
+            let relative = handle
+                .with_metadata(|m| {
+                    m.file_infos
+                        .get(file_index)
+                        .map(|f| f.relative_filename.clone())
+                })
+                .map_err(|e| EngineError::Engine(e.to_string()))?
+                .ok_or_else(|| EngineError::Engine(format!("no file {file_index}")))?;
+            Some(
+                open_cache_entry(budget, &cfg.cache_dir, &db, hash, file_index, relative)
+                    .map_err(EngineError::Engine)?,
+            )
+        } else {
+            None
+        };
+        let guard = self.book.open(&handle, hash, file_index, cache_id);
+        let stream = handle
+            .stream(file_index)
+            .await
+            .map_err(|e| EngineError::Engine(e.to_string()))?;
+        Ok(TorrentFileSource {
+            stream: AsyncMutex::new(stream),
+            _guard: guard,
+        })
+    }
+
+    /// Add a torrent whose files are streamed and then removed (BAB 10.4). The torrent writes to
+    /// `<cache_dir>/stream_tmp/<hash>/`. Only `.torrent` bytes are accepted, because the folder
+    /// name needs the info hash before the add. The torrent must be in the ledger before its
+    /// first stream opens.
+    pub async fn add_stream_only_bytes(&self, bytes: Vec<u8>, paused: bool) -> Result<String> {
+        let cfg = self
+            .stream_cfg
+            .as_ref()
+            .ok_or_else(|| EngineError::Engine(STREAM_NOT_READY.to_owned()))?;
+        if self.book.ledger().is_none() {
+            return Err(EngineError::Engine(STREAM_NOT_READY.to_owned()));
+        }
+        let hash = {
+            let meta = librqbit::torrent_from_bytes(&bytes)
+                .map_err(|e| EngineError::Engine(format!("{e:?}")))?;
+            meta.info_hash.as_string()
+        };
+        let folder = stream_tmp_dir(&cfg.cache_dir, &hash);
+        // `overwrite` lets a replay within the grace period reuse the files already in the
+        // folder: pieces are verified, not downloaded again. The folder is ours (stream_tmp).
+        let opts = AddTorrentOptions {
+            paused,
+            overwrite: true,
+            output_folder: Some(folder.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let hash = self.add(AddSource::Bytes(bytes), opts, Vec::new()).await?;
+        self.book.mark_stream_only(&hash);
+        Ok(hash)
+    }
+
+    /// Load the cache index from the ledger after a restart (BAB 10.4). Entries whose file still
+    /// exists are restored with the grace period starting now. Entries without a file are
+    /// dropped, and stream folders without an entry are removed. Returns the restored count.
+    /// Call this once after attaching the ledger, before any stream.
+    pub fn attach_stream_ledger(&self, db: Arc<Db>) -> Result<usize> {
+        let cfg = self
+            .stream_cfg
+            .as_ref()
+            .ok_or_else(|| EngineError::Engine(STREAM_NOT_READY.to_owned()))?;
+        let budget = self
+            .book
+            .budget()
+            .ok_or_else(|| EngineError::Engine(STREAM_NOT_READY.to_owned()))?;
+        let ledger_err = |e: torrent_db::DbError| EngineError::Engine(e.to_string());
+        let hash_of: HashMap<String, String> = repo::list_torrents(&db)
+            .map_err(ledger_err)?
+            .into_iter()
+            .map(|t| (t.id, t.info_hash_hex))
+            .collect();
+        self.book.set_ledger(Arc::clone(&db));
+
+        let mut kept_dirs: HashSet<String> = HashSet::new();
+        let mut restored = 0;
+        for row in repo::list_stream_entries(&db).map_err(ledger_err)? {
+            let Some(hash) = hash_of.get(&row.torrent_id).cloned() else {
+                repo::delete_stream_entry(&db, &row.id).map_err(ledger_err)?;
+                continue;
+            };
+            let path = PathBuf::from(&row.local_path);
+            if !path.is_file() {
+                repo::delete_stream_entry(&db, &row.id).map_err(ledger_err)?;
+                continue;
+            }
+            let file_index =
+                usize::try_from(row.file_index).map_err(|e| EngineError::Engine(e.to_string()))?;
+            {
+                let mut b = lock_budget(budget);
+                let now = now_ms();
+                b.register(
+                    &row.id,
+                    &hash,
+                    file_index as u64,
+                    path,
+                    PlaybackMode::StreamOnly,
+                    now,
+                )
+                .map_err(|e| EngineError::Engine(e.to_string()))?;
+                b.set_bytes(&row.id, u64::try_from(row.allocated_bytes).unwrap_or(0))
+                    .map_err(|e| EngineError::Engine(e.to_string()))?;
+            }
+            kept_dirs.insert(hash);
+            restored += 1;
+        }
+        // Stream folders that no entry refers to are leftovers. Remove them.
+        if let Ok(read) = std::fs::read_dir(cfg.cache_dir.join("stream_tmp")) {
+            for dir in read.flatten() {
+                let name = dir.file_name().to_string_lossy().into_owned();
+                if !kept_dirs.contains(&name) {
+                    let _ = std::fs::remove_dir_all(dir.path());
+                }
+            }
+        }
+        Ok(restored)
+    }
+
+    /// Delete stream-only files whose grace period ended, and evict the least recently used ones
+    /// above the quota (BAB 10.4). Files with an open stream are never removed. Each removed
+    /// torrent leaves the session, the disk, and the ledger, and its cache rows go with it.
+    /// Returns the info hashes of the removed torrents.
+    pub async fn sweep_stream_cache(&self) -> Result<Vec<String>> {
+        let (Some(budget), Some(cfg)) = (self.book.budget(), self.stream_cfg.as_ref()) else {
+            return Ok(Vec::new());
+        };
+        let ledger = self.book.ledger();
+        // Refresh the verified byte counts first, so the quota uses real sizes.
+        let ids: Vec<(String, String)> = {
+            let b = lock_budget(budget);
+            b.entries()
+                .map(|e| (e.id.clone(), e.torrent_id.clone()))
+                .collect()
+        };
+        for (id, torrent) in &ids {
+            if let Ok(p) = self.progress(torrent) {
+                let mut b = lock_budget(budget);
+                let _ = b.set_bytes(id, p.progress_bytes);
+                if let (Some(db), Some(entry)) = (&ledger, b.get(id).cloned()) {
+                    let _ = persist(db, &entry, torrent);
+                }
+            }
+        }
+        let now = now_ms();
+        let victims: Vec<String> = {
+            let b = lock_budget(budget);
+            let mut victims = b.due_deletions(now, clamp_grace(cfg.grace_secs));
+            victims.extend(b.eviction_plan());
+            victims
+        };
+        let mut torrents: Vec<String> = {
+            let b = lock_budget(budget);
+            victims
+                .iter()
+                .filter_map(|id| b.get(id).map(|e| e.torrent_id.clone()))
+                .collect()
+        };
+        torrents.sort();
+        torrents.dedup();
+
+        let mut removed = Vec::new();
+        for torrent in torrents {
+            // A torrent with any open stream keeps all its files.
+            if self.book.has_open_streams(&torrent) {
+                continue;
+            }
+            if self.handle(&torrent).is_ok() {
+                self.remove(&torrent, true).await?;
+            }
+            let _ = std::fs::remove_dir_all(stream_tmp_dir(&cfg.cache_dir, &torrent));
+            let owned: Vec<String> = {
+                let mut b = lock_budget(budget);
+                let owned: Vec<String> = b
+                    .entries()
+                    .filter(|e| e.torrent_id == torrent)
+                    .map(|e| e.id.clone())
+                    .collect();
+                for id in &owned {
+                    b.remove(id);
+                }
+                owned
+            };
+            if let Some(db) = &ledger {
+                if let Ok(Some(row)) = repo::get_torrent_by_hash(db, &torrent) {
+                    repo::delete_torrent(db, &row.id)
+                        .map_err(|e| EngineError::Engine(e.to_string()))?;
+                }
+                for id in &owned {
+                    let _ = repo::delete_stream_entry(db, id);
+                }
+            }
+            self.book.unmark_stream_only(&torrent);
+            removed.push(torrent);
+        }
+        Ok(removed)
+    }
+
+    /// Turn a stream-only torrent into a normal download (BAB 10.4, `keep_streamed_file`). The
+    /// files move from the cache to `target_dir` without rewriting them, and the torrent is added
+    /// again there with its existing data. The ledger row becomes `download`. Refused while a
+    /// stream of the torrent is open, and for a target on another volume (the move is a rename).
+    pub async fn keep_streamed_file(&self, hash: &str, target_dir: &std::path::Path) -> Result<()> {
+        let cfg = self
+            .stream_cfg
+            .as_ref()
+            .ok_or_else(|| EngineError::Engine(STREAM_NOT_READY.to_owned()))?;
+        let ledger = self
+            .book
+            .ledger()
+            .ok_or_else(|| EngineError::Engine(STREAM_NOT_READY.to_owned()))?;
+        if !self.book.is_stream_only(hash) {
+            return Err(EngineError::Engine(format!(
+                "{hash} is not a stream-only torrent"
+            )));
+        }
+        if self.book.has_open_streams(hash) {
+            return Err(EngineError::Engine(format!(
+                "{hash} still has an open stream"
+            )));
+        }
+        let bytes = match self.sources.lock().map_err(|_| poisoned())?.get(hash) {
+            Some(AddSource::Bytes(b)) => b.clone(),
+            _ => {
+                return Err(EngineError::Engine(
+                    "stream-only torrents come from bytes".to_owned(),
+                ));
+            }
+        };
+        let paused = self.is_paused(hash)?;
+        let src = stream_tmp_dir(&cfg.cache_dir, hash);
+
+        self.remove(hash, false).await?;
+        std::fs::create_dir_all(target_dir).map_err(|e| EngineError::Engine(e.to_string()))?;
+        if src.exists() {
+            for entry in std::fs::read_dir(&src).map_err(|e| EngineError::Engine(e.to_string()))? {
+                let entry = entry.map_err(|e| EngineError::Engine(e.to_string()))?;
+                std::fs::rename(entry.path(), target_dir.join(entry.file_name()))
+                    .map_err(|e| EngineError::Engine(format!("move failed: {e}")))?;
+            }
+        }
+        let _ = std::fs::remove_dir_all(&src);
+
+        self.book.unmark_stream_only(hash);
+        if let Some(budget) = self.book.budget() {
+            let mut b = lock_budget(budget);
+            let owned: Vec<String> = b
+                .entries()
+                .filter(|e| e.torrent_id == hash)
+                .map(|e| e.id.clone())
+                .collect();
+            for id in owned {
+                b.remove(&id);
+            }
+        }
+        if let Some(row) = repo::get_torrent_by_hash(&ledger, hash)
+            .map_err(|e| EngineError::Engine(e.to_string()))?
+        {
+            repo::set_run_mode(&ledger, &row.id, "download")
+                .map_err(|e| EngineError::Engine(e.to_string()))?;
+            // Entries of a download are not cache entries.
+            for entry in repo::list_stream_entries(&ledger)
+                .map_err(|e| EngineError::Engine(e.to_string()))?
+                .into_iter()
+                .filter(|e| e.torrent_id == row.id)
+            {
+                repo::delete_stream_entry(&ledger, &entry.id)
+                    .map_err(|e| EngineError::Engine(e.to_string()))?;
+            }
+        }
+        let opts = AddTorrentOptions {
+            paused,
+            overwrite: true,
+            output_folder: Some(target_dir.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        self.add(AddSource::Bytes(bytes), opts, Vec::new()).await?;
+        Ok(())
+    }
+}
+
+/// Shown when a stream-only call runs without a stream cache or without an attached ledger.
+const STREAM_NOT_READY: &str =
+    "stream-only needs a stream cache config and an attached ledger (attach_stream_ledger)";
+
+impl Engine {
+    /// Write a piece that the caller fetched and verified (torrent-webseed fallback, ADR-0006).
+    /// The engine refuses a piece that is complete or in flight.
+    #[cfg(rqbit_patched)]
+    pub async fn store_verified_piece(&self, hash: &str, index: u32, bytes: &[u8]) -> Result<()> {
+        let handle = self.handle(hash)?;
+        let live = handle
+            .live()
+            .ok_or_else(|| EngineError::NotResolved(hash.to_owned()))?;
+        live.store_verified_piece(index, bytes)
+            .await
+            .map_err(|e| EngineError::Engine(e.to_string()))
+    }
+
+    /// Start the web seed fallback for a torrent that was just added. The fallback is optional:
+    /// without it the torrent still runs on peers, so its failure is not an add failure.
+    fn arm_webseed_fallback(&self, hash: &str, seeds: Vec<String>) {
+        let seeds = web_sources::http_only_unique(seeds);
+        if seeds.is_empty() {
+            return;
+        }
+        let _ = self.start_webseed_fallback(hash, seeds);
+    }
+
+    /// Where web seed health is recorded: the torrent's ledger row, when a ledger is attached and
+    /// the torrent is in it.
+    #[cfg(rqbit_patched)]
+    fn status_sink(&self, hash: &str) -> crate::webseed_fallback::StatusSink {
+        let db = self.book.ledger()?;
+        let row = repo::get_torrent_by_hash(&db, hash).ok()??;
+        Some((db, row.id))
+    }
+
+    /// Start the fallback web seed fetcher for a torrent (ADR-0006 rule 2). `bases` are the web
+    /// seed URLs (`http`/`https` only). Hostnames are allowed here, because `fetch_piece` checks
+    /// and pins their addresses. Only one fetcher runs per torrent. Torrents with padding files
+    /// are refused for now. The metadata may still be unknown here (a magnet), so the layout is
+    /// read inside the fetcher task, which also does that refusal.
+    #[cfg(rqbit_patched)]
+    pub fn start_webseed_fallback(&self, hash: &str, bases: Vec<String>) -> Result<()> {
+        let handle = self.handle(hash)?;
+        let mut urls = Vec::with_capacity(bases.len());
+        for raw in &bases {
+            let url = url::Url::parse(raw).map_err(|e| EngineError::Engine(e.to_string()))?;
+            if !matches!(url.scheme(), "http" | "https") {
+                return Err(EngineError::Engine(format!(
+                    "web seed {raw} is not http(s)"
+                )));
+            }
+            urls.push(url);
+        }
+        if urls.is_empty() {
+            return Err(EngineError::Engine("no web seed URLs given".to_owned()));
+        }
+        {
+            let mut running = self.fallbacks.lock().map_err(|_| poisoned())?;
+            if !running.insert(hash.to_owned()) {
+                return Ok(());
+            }
+        }
+        let proxy = self.proxy.clone();
+        let fallbacks = Arc::clone(&self.fallbacks);
+        let session = Arc::clone(&self.session);
+        let key = hash.to_owned();
+        let sink = self.status_sink(hash);
+        tokio::spawn(async move {
+            crate::webseed_fallback::run(session, handle, urls, proxy, sink).await;
+            if let Ok(mut running) = fallbacks.lock() {
+                running.remove(&key);
+            }
+        });
+        Ok(())
+    }
+    /// Without the patched rqbit source (see `build.rs`), verified injection is unavailable.
+    #[cfg(not(rqbit_patched))]
+    pub async fn store_verified_piece(
+        &self,
+        _hash: &str,
+        _index: u32,
+        _bytes: &[u8],
+    ) -> Result<()> {
+        Err(unpatched())
+    }
+
+    /// Without the patched rqbit source, the web seed fallback cannot run (ADR-0002, M2).
+    #[cfg(not(rqbit_patched))]
+    pub fn start_webseed_fallback(&self, _hash: &str, _bases: Vec<String>) -> Result<()> {
+        Err(unpatched())
+    }
+}
+
+/// The error for builds without the patched rqbit source.
+#[cfg(not(rqbit_patched))]
+fn unpatched() -> EngineError {
+    EngineError::Engine(
+        "web seed fallback needs the patched rqbit source: run scripts/prepare-rqbit.sh".to_owned(),
+    )
 }
 
 fn poisoned() -> EngineError {

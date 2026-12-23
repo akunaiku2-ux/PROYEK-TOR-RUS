@@ -14,7 +14,11 @@ pub mod piece_map;
 pub mod policy;
 pub mod registry;
 pub mod sanitize;
+pub mod stream_book;
 pub mod supervisor;
+pub mod web_sources;
+#[cfg(rqbit_patched)]
+pub mod webseed_fallback;
 
 /// The exact `anefzaoui/rqbit` commit this crate is built against. Must match ADR-0002 and
 /// `Cargo.toml`.

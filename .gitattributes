@@ -1,2 +1,6 @@
 # The Master Prompt is stored byte-for-byte (CRLF, no trailing newline). Never normalise it.
 docs/prompts/PROMPT-AGENT-CORE.md -text
+
+# Patches and shell scripts must keep LF on every runner (Windows checkouts would convert them).
+rust/patches/*.patch -text
+scripts/*.sh text eol=lf

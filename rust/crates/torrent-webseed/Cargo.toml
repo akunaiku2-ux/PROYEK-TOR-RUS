@@ -5,7 +5,25 @@ edition = "2024"
 rust-version = "1.100.1"
 license = "Apache-2.0"
 publish = false
-description = "BEP 19 web seeds and the anti-SSRF guard (BAB 8)."
+description = "BEP 19 web seeds with SSRF guard and piece verification (BAB 8)."
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[dependencies]
+percent-encoding = "2"
+sha1 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["io-util", "net", "macros", "rt", "time"] }
+torrent-http = { version = "0.1.0", path = "../torrent-http" }
+url = "2"
+
+[features]
+# Test-only: lets the mock-server tests reach loopback. Production builds never enable it, and
+# it only adds `fetch_piece_loopback` and `fetch_torrent_file_loopback`. `fetch_piece` and
+# `fetch_torrent_file` keep the guard in every build.
+loopback-test = []
+
+[dev-dependencies]
+# Self-dependency that turns the test feature on for the integration tests only.
+torrent-webseed = { path = ".", features = ["loopback-test"] }

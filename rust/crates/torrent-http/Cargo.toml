@@ -8,4 +8,20 @@ publish = false
 description = "Direct segmented HTTP/HTTPS downloader with work stealing (BAB 9)."
 
 [lints.rust]
-unsafe_code = "forbid"
+# `deny` rather than `forbid`: the one module that calls statvfs (src/disk.rs) allows it.
+unsafe_code = "deny"
+
+[dev-dependencies]
+rcgen = "0.13"
+
+[dependencies]
+# Only for statvfs in src/disk.rs (BAB 9.3). No OpenSSL and no other C code.
+libc = "0.2"
+percent-encoding = "2"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+url = "2"
+webpki-roots = "1"

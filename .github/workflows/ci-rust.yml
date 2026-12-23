@@ -25,6 +25,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch rqbit and apply patches
+        run: bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt
@@ -32,13 +34,22 @@ jobs:
         run: |
           set -o pipefail
           cargo fmt --all -- --check 2>&1 | tee "${{ github.workspace }}/ci-fmt.txt"
+      - name: Annotate compiler errors (readable via the check-run annotations API)
+        if: failure()
+        run: |
+          sed 's/\x1b\[[0-9;]*m//g' "${{ github.workspace }}/ci-fmt.txt" | grep -E -A2 '^error|^warning: unused|panicked at|FAILED' | head -120 | sed -E 's/^/::error::/' || true
+          # rustfmt diffs (fmt job): one annotation holding the first 12000 bytes, newlines replaced.
+          sed 's/\x1b\[[0-9;]*m//g' "${{ github.workspace }}/ci-fmt.txt" | head -c 12000 | tr '\n' '|' | sed -E 's/^/::error::fmt /' || true
       - name: Post fmt output to the pull request on failure
-        if: failure() && github.event.pull_request.number != ''
+        if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Push runs have no pull_request number: find the open PR for this branch.
+          PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
+          if [ -z "$PR" ]; then echo 'no open PR for this branch'; exit 0; fi
           { echo "fmt failed (last 60 KB of output)"; echo '```'; tail -c 60000 "${{ github.workspace }}/ci-fmt.txt"; echo '```'; } > "${{ github.workspace }}/comment.md"
-          gh pr comment "${{ github.event.pull_request.number }}" --body-file "${{ github.workspace }}/comment.md"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "${{ github.workspace }}/comment.md"
 
   clippy:
     name: clippy
@@ -51,6 +62,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch rqbit and apply patches
+        run: bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy
@@ -61,13 +74,20 @@ jobs:
         run: |
           set -o pipefail
           cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tee "${{ github.workspace }}/ci-clippy.txt"
+      - name: Annotate compiler errors (readable via the check-run annotations API)
+        if: failure()
+        run: |
+          sed 's/\x1b\[[0-9;]*m//g' "${{ github.workspace }}/ci-clippy.txt" | grep -E -A2 '^error|^warning: unused|panicked at|FAILED' | head -120 | sed -E 's/^/::error::/' || true
       - name: Post clippy output to the pull request on failure
-        if: failure() && github.event.pull_request.number != ''
+        if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Push runs have no pull_request number: find the open PR for this branch.
+          PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
+          if [ -z "$PR" ]; then echo 'no open PR for this branch'; exit 0; fi
           { echo "clippy failed (last 60 KB of output)"; echo '```'; tail -c 60000 "${{ github.workspace }}/ci-clippy.txt"; echo '```'; } > "${{ github.workspace }}/comment.md"
-          gh pr comment "${{ github.event.pull_request.number }}" --body-file "${{ github.workspace }}/comment.md"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "${{ github.workspace }}/comment.md"
 
   test:
     name: test
@@ -80,6 +100,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch rqbit and apply patches
+        run: bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
@@ -88,13 +110,20 @@ jobs:
         run: |
           set -o pipefail
           cargo test --workspace 2>&1 | tee "${{ github.workspace }}/ci-test.txt"
+      - name: Annotate compiler errors (readable via the check-run annotations API)
+        if: failure()
+        run: |
+          sed 's/\x1b\[[0-9;]*m//g' "${{ github.workspace }}/ci-test.txt" | grep -E -A2 '^error|^warning: unused|panicked at|FAILED' | head -120 | sed -E 's/^/::error::/' || true
       - name: Post test output to the pull request on failure
-        if: failure() && github.event.pull_request.number != ''
+        if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Push runs have no pull_request number: find the open PR for this branch.
+          PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
+          if [ -z "$PR" ]; then echo 'no open PR for this branch'; exit 0; fi
           { echo "test failed (last 60 KB of output)"; echo '```'; tail -c 60000 "${{ github.workspace }}/ci-test.txt"; echo '```'; } > "${{ github.workspace }}/comment.md"
-          gh pr comment "${{ github.event.pull_request.number }}" --body-file "${{ github.workspace }}/comment.md"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "${{ github.workspace }}/comment.md"
       - name: Refuse OpenSSL in the dependency graph (CORE-HC-05)
         run: |
           if cargo tree -i openssl-sys --workspace -e normal 2>/dev/null; then
@@ -121,6 +150,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch rqbit and apply patches
+        run: bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
       - uses: dtolnay/rust-toolchain@1.100.1
       - name: Install cargo-deny (prebuilt)
         uses: taiki-e/install-action@v2
@@ -132,9 +163,10 @@ jobs:
           cargo deny check advisories licenses bans sources > deny.txt 2>&1
           rc=$?
           echo "cargo-deny exit code: $rc"
-          if [ "$rc" -ne 0 ] && [ -n "${{ github.event.pull_request.number }}" ]; then
+          PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
+          if [ "$rc" -ne 0 ] && [ -n "$PR" ]; then
             { echo "cargo-deny exit code $rc (full output below)"; echo '```'; tail -c 60000 deny.txt; echo '```'; } > comment.md
-            gh pr comment "${{ github.event.pull_request.number }}" --body-file comment.md || true
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file comment.md || true
           fi
           exit $rc
         env:
@@ -149,6 +181,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch rqbit and apply patches
+        run: bash "${{ github.workspace }}/scripts/prepare-rqbit.sh"
       - uses: dtolnay/rust-toolchain@1.100.1
       - name: Resolve Cargo.lock (missing) or sync it (stale after manifest changes)
         working-directory: rust
