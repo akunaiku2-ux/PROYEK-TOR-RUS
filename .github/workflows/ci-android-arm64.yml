@@ -1,6 +1,7 @@
 name: CI — Android Hybrid APK (arm64-v8a ONLY, 16 KB Aligned)
 
 on:
+  workflow_call:
   push:
     branches: [main]
     paths:
