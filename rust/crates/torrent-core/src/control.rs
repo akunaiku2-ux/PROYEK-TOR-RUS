@@ -516,7 +516,10 @@ mod tests {
         let empty = dir.join("empty.torrent");
         std::fs::write(&empty, b"").unwrap();
         let empty_result = read_torrent_file(empty.to_str().unwrap());
-        assert!(matches!(empty_result, Err(TorrentCoreError::InvalidInput(_))));
+        assert!(matches!(
+            empty_result,
+            Err(TorrentCoreError::InvalidInput(_))
+        ));
         let missing = dir.join("missing.torrent");
         let missing_result = read_torrent_file(missing.to_str().unwrap());
         assert_eq!(missing_result, Err(TorrentCoreError::NotFound));
