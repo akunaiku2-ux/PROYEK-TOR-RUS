@@ -9,6 +9,7 @@ description = "Facade API for the torrent engine; single source for Windows and 
 
 [dependencies]
 torrent-engine = { version = "0.1.0", path = "../torrent-engine" }
+torrent-db = { version = "0.1.0", path = "../torrent-db" }
 thiserror = "2.0.12"
 
 [lints.rust]
