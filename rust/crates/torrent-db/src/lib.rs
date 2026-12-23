@@ -7,6 +7,7 @@
 
 mod migrate;
 pub mod repo;
+pub mod rss;
 
 use std::path::Path;
 use std::sync::Mutex;
