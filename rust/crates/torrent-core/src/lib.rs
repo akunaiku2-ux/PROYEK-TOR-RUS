@@ -21,10 +21,10 @@ mod settings;
 mod stream;
 
 pub use events::CoreEvent;
-pub use stream::StreamSession;
 pub use library::{
     PlaybackEntry, ProxyInfo, ProxyInput, ProxyProbe, RssFeedInfo, RssItemInfo, StorageStatus,
 };
+pub use stream::StreamSession;
 
 /// Ledger file inside the data directory.
 const DB_FILE: &str = "alirin.db";

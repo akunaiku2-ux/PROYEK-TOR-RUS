@@ -3,8 +3,7 @@
 
 use std::sync::Arc;
 
-use torrent_stream::StreamServer;
-use torrent_stream::server::ServerError;
+use torrent_stream::{ServerError, StreamServer};
 
 use crate::library::new_id;
 use crate::{TorrentCoreError, TorrentEngine, engine_err, locked};
