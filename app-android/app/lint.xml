@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- CI-generated UniFFI bindings (app/src/main/java/uniffi/**) are build artifacts.
+         Exclude them from lint so :app:lintDebug judges only hand-written sources. -->
+    <issue id="all">
+        <ignore path="**/java/uniffi/**" />
+    </issue>
+</lint>
