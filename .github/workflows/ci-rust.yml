@@ -186,7 +186,9 @@ jobs:
         with:
           tool: cargo-audit
       - name: Run cargo-audit
-        run: cargo audit --deny warnings
+        # Same accepted advisory as rust/deny.toml (RUSTSEC-2026-0293). Vulnerabilities fail the job.
+        # Unmaintained/yanked notices are warnings here, as in cargo-deny.
+        run: cargo audit --ignore RUSTSEC-2026-0293
 
   lockfile:
     # Commits rust/Cargo.lock once, when it is missing (CORE-HC: Cargo.lock must be committed).
