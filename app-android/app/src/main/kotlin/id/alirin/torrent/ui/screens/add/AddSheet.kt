@@ -144,7 +144,7 @@ fun AddSheet(
                 }
 
                 LazyColumn(modifier = Modifier.height(240.dp)) {
-                    items(state.files, key = { it.index }) { file ->
+                    items(state.files, key = { it.index }, contentType = { "file" }) { file ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth(),

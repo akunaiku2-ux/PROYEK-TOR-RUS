@@ -144,7 +144,7 @@ fun HomeScreen(
                 )
             } else {
                 LazyColumn(modifier = Modifier.weight(1f)) {
-                    items(state.torrents, key = { it.id }) { torrent ->
+                    items(state.torrents, key = { it.id }, contentType = { "torrent" }) { torrent ->
                         TorrentCard(
                             torrent = torrent,
                             onTogglePause = { viewModel.togglePause(torrent) },

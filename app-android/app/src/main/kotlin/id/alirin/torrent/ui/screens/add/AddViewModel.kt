@@ -1,5 +1,6 @@
 package id.alirin.torrent.ui.screens.add
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.alirin.torrent.core.AddMode
@@ -16,6 +17,7 @@ import kotlinx.coroutines.launch
 
 enum class AddTab { MAGNET, TORRENT_FILE, HTTP_URL }
 
+@Immutable
 data class SelectableFile(
     val index: Int,
     val path: String,
@@ -25,6 +27,7 @@ data class SelectableFile(
     val priority: FilePriority = FilePriority.NORMAL,
 )
 
+@Immutable
 data class AddUiState(
     val tab: AddTab = AddTab.MAGNET,
     val magnet: String = "",

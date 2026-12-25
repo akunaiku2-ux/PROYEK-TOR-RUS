@@ -2,7 +2,7 @@
 //! The reducer keeps I/O side effects in `update` (returned `Command`s); all state transitions
 //! are easy to unit-test (UI-HC-14: no `todo!()`/`TODO()` crashes in the release build).
 
-use crate::state::i18n::Lang;
+use crate::state::i18n::{Lang, TextKey};
 use iced::Task as Command;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -38,6 +38,57 @@ impl Filter {
         Filter::Http,
     ];
 }
+
+/// Sort order for the torrent list (master §9.1 "[Sort ▾]"; §12.2 reducer coverage).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SortKind {
+    #[default]
+    Name,
+    Progress,
+    DownloadSpeed,
+    Peers,
+    Ratio,
+}
+
+impl SortKind {
+    pub const ALL: &'static [SortKind] = &[
+        SortKind::Name,
+        SortKind::Progress,
+        SortKind::DownloadSpeed,
+        SortKind::Peers,
+        SortKind::Ratio,
+    ];
+
+    pub fn cycle(self) -> Self {
+        match self {
+            SortKind::Name => SortKind::Progress,
+            SortKind::Progress => SortKind::DownloadSpeed,
+            SortKind::DownloadSpeed => SortKind::Peers,
+            SortKind::Peers => SortKind::Ratio,
+            SortKind::Ratio => SortKind::Name,
+        }
+    }
+
+    pub fn label_key(self) -> TextKey {
+        match self {
+            SortKind::Name => TextKey::SortByName,
+            SortKind::Progress => TextKey::SortByProgress,
+            SortKind::DownloadSpeed => TextKey::SortByDownloadSpeed,
+            SortKind::Peers => TextKey::SortByPeers,
+            SortKind::Ratio => TextKey::SortByRatio,
+        }
+    }
+}
+
+/// Derived banner for the selected torrent (master §12.2: banner error/no-peers).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BannerKind {
+    Error,
+    NoPeers,
+}
+
+/// Stable text-input id for the top-bar search field (Ctrl+F focus target).
+pub const SEARCH_ID: &str = "alirin-search";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ThemeMode {
@@ -184,7 +235,9 @@ pub struct CleanerState {
 pub struct AppState {
     pub view: View,
     pub filter: Filter,
+    pub sort: SortKind,
     pub search: String,
+    pub search_focused: bool,
     pub lang: Lang,
     pub theme: ThemeMode,
     pub torrents: Vec<TorrentRow>,
@@ -208,21 +261,69 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// Visible torrents after applying the active filter + search query.
+    /// Visible torrents after applying the active filter, search query and sort order.
     pub fn visible_torrents(&self) -> Vec<&TorrentRow> {
-        self.torrents
+        let mut rows: Vec<&TorrentRow> = self
+            .torrents
             .iter()
             .filter(|t| matches_filter(t, self.filter))
             .filter(|t| {
                 self.search.is_empty()
                     || t.name.to_lowercase().contains(&self.search.to_lowercase())
             })
-            .collect()
+            .collect();
+        rows.sort_by(|a, b| compare_torrents(a, b, self.sort));
+        rows
+    }
+
+    /// Banner for the currently selected torrent: Error state wins; a downloading
+    /// torrent with zero peers surfaces the friendly no-peers banner (master §12.2).
+    pub fn banner(&self) -> Option<BannerKind> {
+        let t = self.selected()?;
+        if t.state == TorrentState::Error {
+            Some(BannerKind::Error)
+        } else if t.peers == 0
+            && matches!(
+                t.state,
+                TorrentState::Downloading | TorrentState::Streaming | TorrentState::Checking
+            )
+        {
+            Some(BannerKind::NoPeers)
+        } else {
+            None
+        }
     }
 
     pub fn selected(&self) -> Option<&TorrentRow> {
         self.selected_id
             .and_then(|id| self.torrents.iter().find(|t| t.id == id))
+    }
+}
+
+fn compare_torrents(a: &TorrentRow, b: &TorrentRow, sort: SortKind) -> std::cmp::Ordering {
+    let by_name = a
+        .name
+        .to_lowercase()
+        .cmp(&b.name.to_lowercase())
+        .then_with(|| a.id.cmp(&b.id));
+    match sort {
+        SortKind::Name => by_name,
+        SortKind::Progress => b
+            .percent()
+            .partial_cmp(&a.percent())
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| by_name),
+        SortKind::DownloadSpeed => b
+            .down_speed
+            .partial_cmp(&a.down_speed)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| by_name),
+        SortKind::Peers => b.peers.cmp(&a.peers).then_with(|| by_name),
+        SortKind::Ratio => b
+            .ratio
+            .partial_cmp(&a.ratio)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| by_name),
     }
 }
 
@@ -244,6 +345,8 @@ pub fn matches_filter(t: &TorrentRow, f: Filter) -> bool {
 pub enum Message {
     Navigate(View),
     SetFilter(Filter),
+    SetSort(SortKind),
+    CycleSort,
     SearchChanged(String),
     ToggleAddDialog(bool),
     AddTabChanged(AddTab),
@@ -267,6 +370,7 @@ pub enum Message {
     EnterPressed,
     DeletePressed,
     EscapePressed,
+    FocusSearch,
     ToggleDetail,
     ClipboardPaste,
     ClipboardText(String),
@@ -317,9 +421,21 @@ impl AppState {
                 self.filter = f;
                 Command::none()
             }
+            Message::SetSort(kind) => {
+                self.sort = kind;
+                Command::none()
+            }
+            Message::CycleSort => {
+                self.sort = self.sort.cycle();
+                Command::none()
+            }
             Message::SearchChanged(s) => {
                 self.search = s;
                 Command::none()
+            }
+            Message::FocusSearch => {
+                self.search_focused = true;
+                iced::widget::operation::focus(iced::widget::Id::new(SEARCH_ID))
             }
             Message::ToggleAddDialog(open) => {
                 self.add_dialog_open = open;
@@ -956,13 +1072,94 @@ mod tests {
     }
 
     #[test]
+    fn sort_orders_visible_torrents() {
+        fn row(
+            id: u64,
+            name: &str,
+            verified: u64,
+            down: f64,
+            peers: u32,
+            ratio: f64,
+        ) -> TorrentRow {
+            let mut r = sample();
+            r.id = id;
+            r.name = name.into();
+            r.verified_bytes = verified;
+            r.total_bytes = 100;
+            r.down_speed = down;
+            r.peers = peers;
+            r.ratio = ratio;
+            r
+        }
+        let mut s = AppState {
+            torrents: vec![
+                row(1, "Charlie", 90, 10.0, 1, 0.1),
+                row(2, "Alpha", 10, 100.0, 5, 2.0),
+                row(3, "Bravo", 50, 50.0, 50, 1.0),
+            ],
+            ..AppState::default()
+        };
+        let ids = |st: &AppState| {
+            st.visible_torrents()
+                .iter()
+                .map(|t| t.id)
+                .collect::<Vec<u64>>()
+        };
+        assert_eq!(ids(&s), vec![2, 3, 1], "default sort is by name");
+        let _ = s.update(Message::SetSort(SortKind::Progress));
+        assert_eq!(ids(&s), vec![1, 3, 2]);
+        let _ = s.update(Message::SetSort(SortKind::DownloadSpeed));
+        assert_eq!(ids(&s), vec![2, 3, 1]);
+        let _ = s.update(Message::SetSort(SortKind::Peers));
+        assert_eq!(ids(&s), vec![3, 2, 1]);
+        let _ = s.update(Message::SetSort(SortKind::Ratio));
+        assert_eq!(ids(&s), vec![2, 3, 1]);
+        let _ = s.update(Message::CycleSort);
+        assert_eq!(s.sort, SortKind::Name, "CycleSort wraps Ratio -> Name");
+    }
+
+    #[test]
+    fn banner_reflects_error_and_no_peers() {
+        let mut s = AppState::default();
+        assert_eq!(s.banner(), None, "no selection -> no banner");
+        let mut t = sample();
+        t.state = TorrentState::Error;
+        s.torrents.push(t);
+        let _ = s.update(Message::SelectTorrent(Some(1)));
+        assert_eq!(s.banner(), Some(BannerKind::Error));
+        s.torrents[0].state = TorrentState::Downloading;
+        s.torrents[0].peers = 0;
+        assert_eq!(s.banner(), Some(BannerKind::NoPeers));
+        s.torrents[0].peers = 7;
+        assert_eq!(s.banner(), None);
+        let _ = s.update(Message::SelectTorrent(None));
+        assert_eq!(s.banner(), None);
+    }
+
+    #[test]
     fn keyboard_shortcuts_are_pure_transitions() {
         let mut s = AppState::default();
-        // Space -> pause toggles selection; Esc-like is modeled via ToggleDetailPanel(false).
         s.torrents.push(sample());
         let _ = s.update(Message::SelectTorrent(Some(1)));
+        assert_eq!(s.selected_id, Some(1));
         assert!(s.show_detail);
-        let _ = s.update(Message::ToggleDetailPanel(false));
+        // Space toggles pause on the selection.
+        let _ = s.update(Message::SpacePressed);
+        assert_eq!(s.torrents[0].state, TorrentState::Paused);
+        let _ = s.update(Message::SpacePressed);
+        assert_eq!(s.torrents[0].state, TorrentState::Downloading);
+        // Ctrl+F focuses the search field (state flag + focus operation).
+        let _ = s.update(Message::FocusSearch);
+        assert!(s.search_focused);
+        // Esc closes the detail panel.
+        let _ = s.update(Message::EscapePressed);
+        assert!(!s.show_detail);
+        assert_eq!(s.selected_id, Some(1), "Esc keeps the selection");
+        // Del deletes the selection and clears detail state.
+        let _ = s.update(Message::SelectTorrent(Some(1)));
+        let _ = s.update(Message::DeletePressed);
+        assert!(s.torrents.is_empty());
+        assert_eq!(s.selected_id, None);
         assert!(!s.show_detail);
     }
 }

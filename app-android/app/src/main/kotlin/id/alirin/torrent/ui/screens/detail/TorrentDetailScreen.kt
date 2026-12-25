@@ -262,7 +262,7 @@ private fun FilesTab(
     onPriority: (Int, FilePriority) -> Unit,
 ) {
     LazyColumn {
-        items(d.files, key = { it.index }) { file ->
+        items(d.files, key = { it.index }, contentType = { "file" }) { file ->
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -312,7 +312,7 @@ private fun PeersTab(d: TorrentDetail) {
         return
     }
     LazyColumn {
-        items(d.peers) { peer ->
+        items(d.peers, key = { it.maskedAddress }, contentType = { "peer" }) { peer ->
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -374,7 +374,7 @@ private fun TrackersTab(
             Text(stringResource(R.string.empty_no_trackers), style = MaterialTheme.typography.bodyMedium)
         }
         LazyColumn {
-            items(d.trackers) { tracker ->
+            items(d.trackers, key = { it.url }, contentType = { "tracker" }) { tracker ->
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,

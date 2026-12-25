@@ -1,5 +1,6 @@
 package id.alirin.torrent.ui.screens.rss
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.alirin.torrent.core.RssFeed
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+@Immutable
 data class RssFeedForm(
     val id: String = "",
     val url: String = "",
@@ -24,6 +26,7 @@ data class RssFeedForm(
     val enabled: Boolean = true,
 )
 
+@Immutable
 data class RssUiState(
     val feeds: List<RssFeed> = emptyList(),
     val form: RssFeedForm? = null,
