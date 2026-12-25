@@ -57,9 +57,11 @@ pub fn spawn_tray(tx: std::sync::mpsc::Sender<Message>) -> Result<(), String> {
     }));
 
     // Keep the tray icon alive for the process lifetime (tooltip updates need the handle).
-    if let Ok(mut slot) = TRAY_ICON.lock() {
-        *slot = Some(tray);
-    }
+    // TrayIcon is Rc-based (not Send), so it lives in thread-local storage on the
+    // creating (main) thread — the same thread that later updates the tooltip.
+    TRAY_ICON.with(|slot| {
+        *slot.borrow_mut() = Some(tray);
+    });
     Ok(())
 }
 
@@ -100,16 +102,19 @@ pub fn tooltip_text(down: f64, up: f64) -> String {
 }
 
 #[cfg(windows)]
-static TRAY_ICON: std::sync::Mutex<Option<tray_icon::TrayIcon>> = std::sync::Mutex::new(None);
+thread_local! {
+    static TRAY_ICON: std::cell::RefCell<Option<tray_icon::TrayIcon>> =
+        const { std::cell::RefCell::new(None) };
+}
 
 /// Update the live tray tooltip (called from the shell when speeds change).
 #[cfg(windows)]
 pub fn update_tooltip(text: &str) {
-    if let Ok(slot) = TRAY_ICON.lock()
-        && let Some(icon) = slot.as_ref()
-    {
-        let _ = icon.set_tooltip(Some(text));
-    }
+    TRAY_ICON.with(|slot| {
+        if let Some(icon) = slot.borrow().as_ref() {
+            let _ = icon.set_tooltip(Some(text));
+        }
+    });
 }
 
 #[cfg(not(windows))]
