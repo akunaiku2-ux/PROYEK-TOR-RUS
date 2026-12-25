@@ -61,7 +61,8 @@ berbeda. Semuanya tercakup pada skrip **`docs/uat-checklist.md`** (dijalankan sa
   lewat dry-run run `51754117095`)*
 - **Run ID hijau `main`:**
   - `ci-android-arm64.yml` — `51290430372` (artifact `signing-status-signed-release` + `android-arm64-apk`)
-  - `ci-windows.yml` — `51267231504` (zip + `--version`/`--self-check` exit 0)
+  - `ci-windows.yml` — `51267231504` (zip + `--version`/`--self-check` exit 0); verifikasi §12.2
+    terbaru `51765290689` SUCCESS (clippy + unit test sort/banner/shortcut + assert isi zip §9.2)
   - `release.yml` — dry-run `51754117095` (kedua CI + perakitan `SHA256SUMS.txt` sukses; perilisan
     hanya aktif pada tag `v*.*.*`)
 - **Bukti APK `arm64-v8a`:**
@@ -137,7 +138,8 @@ HTTP downloads, trackers, settings, proxy, playback, RSS, storage, logs, events)
 Windows live via `EngineBridge` (pegang handle + `start()` + perluas panggilan), keputusan pemetaan
 (LOW→Normal, playback via `continue_watching`, global limits via settings, RSS upsert = add+enable,
 peers kosong sampai diekspor). Nol impor `uniffi` di luar paket `core` (teraudit). Belum diekspor
-core: `clear_cache_category` (sedang di-wire) + field peers/web seeds/speed history.
+core: `clear_cache_category` **sudah diekspor** (branch PR #16 @ `b305fe9` — menunggu tag
+`core-ready-v1.0.0`) + field peers/web seeds/speed history pada detail.
 
 ## Lampiran D. Verifikasi §12 (test/performa) & koordinasi
 
@@ -146,9 +148,11 @@ core: `clear_cache_category` (sedang di-wire) + field peers/web seeds/speed hist
   ErrorLocalizer (semua varian → kode + string EN/ID valid), PieceMapDecoder (panjang 0/1/4/5/1024),
   ExternalPlayerLauncher (loopback + urutan fallback VLC→MPV→MX→chooser), i18n parity (key +
   placeholder `%s`/`%1$d`).
-- §12.2 Windows unit tests: portable (3 skenario), i18n exhaustive, clipboard (magnet v1/v2,
-  HTTP/HTTPS, tolak `javascript:`/`file:`), reducer murni (select/filter/sort, shortcut
-  Space/Del/Esc/Ctrl+F, Keep transition), format parity tnum-ready.
+- §12.2 Windows unit tests: portable (3 skenario), i18n exhaustive (129 key), clipboard (magnet
+  v1/v2, HTTP/HTTPS, tolak `javascript:`/`file:`), reducer murni (select/filter/**sort**,
+  shortcut Space/Del/Esc/**Ctrl+F→fokus search**, **banner error/no-peers** `AppState::banner()`,
+  Keep transition), format parity tnum-ready. Sort tampil sebagai tombol siklus di bar filter
+  Home (§9.1 "[Sort ▾]").
 - §12.3: `@Immutable` seluruh model UI + model gateway, `key`/`contentType` pada SEMUA lazy list,
   `PieceMapCanvas` render `drawRect` langsung, TalkBack `contentDescription`/`stateDescription`,
   `tabular-nums` (`fontFeatureSettings "tnum"`), Windows `iced` event-driven (idle CPU rendah).
