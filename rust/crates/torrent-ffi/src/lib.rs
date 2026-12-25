@@ -1127,6 +1127,19 @@ impl TorrentEngine {
         guard(|| Ok(self.runtime.block_on(self.inner.evict_stream_cache_now())?))
     }
 
+    /// Trackers a torrent announces to now: its source list, or the last edited list.
+    pub fn list_trackers(&self, id: String) -> Result<Vec<String>, FfiError> {
+        guard(|| Ok(self.inner.list_trackers(&id)?))
+    }
+
+    pub fn add_tracker(&self, id: String, url: String) -> Result<(), FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.add_tracker(&id, &url))?))
+    }
+
+    pub fn remove_tracker(&self, id: String, url: String) -> Result<(), FfiError> {
+        guard(|| Ok(self.runtime.block_on(self.inner.remove_tracker(&id, &url))?))
+    }
+
     pub fn storage_status(&self) -> Result<StorageRecord, FfiError> {
         guard(|| {
             let status = self.inner.storage_status()?;

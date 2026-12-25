@@ -78,9 +78,13 @@ Resume checks the size and the strong ETag, and refuses a changed file. Custom h
 supported yet. Downloads still running at shutdown are saved as `error` with their progress and can
 be resumed in the next session.
 
-Not yet exported: cache cleaner `clear_cache_category`, tracker edits
-(`add_tracker`, `remove_tracker`), external stream URLs (`open_stream` with `external`, `ttl_secs`,
-`revoke_stream_token`), and the peers, trackers, web seeds and speed history fields of `TorrentDetailRecord`.
+Tracker edits are exported: `list_trackers`, `add_tracker`, `remove_tracker`. An edit re-adds the
+torrent with the full list, so its peers reconnect. Private torrents accept only the trackers of their
+metainfo, and removal is refused for them. The list lives for the session.
+
+Not yet exported: cache cleaner `clear_cache_category`, external stream URLs (`open_stream` with
+`external`, `ttl_secs`, `revoke_stream_token`), and the peers, web seeds and speed history fields of
+`TorrentDetailRecord`.
 Not exported under the BAB name: `update_settings(patch)` is `import_settings(json)`, which applies a
 partial object and is all or nothing. `subscribe_events` is `set_event_listener`, a callback, because
 the FFI cannot hand out a broadcast receiver.

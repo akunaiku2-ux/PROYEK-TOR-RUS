@@ -540,8 +540,19 @@ impl Engine {
         Ok(new_hash)
     }
 
+    /// Trackers named by the torrent's own source: a magnet's `tr=` or a `.torrent`'s announce
+    /// list. Edits made later are kept by the facade, not here.
+    pub fn source_trackers(&self, hash: &str) -> Result<Vec<String>> {
+        let guard = self.sources.lock().map_err(|_| poisoned())?;
+        match guard.get(hash) {
+            Some(AddSource::Magnet(uri)) => Ok(crate::trackers::magnet_trackers(uri)),
+            Some(AddSource::Bytes(bytes)) => Ok(crate::trackers::torrent_trackers(bytes)),
+            None => Err(EngineError::Unknown(hash.to_owned())),
+        }
+    }
+
     /// Remove a torrent from the session. Refuses when metadata is unresolved (see
-    /// [`EngineError::NotResolved`]). Files are kept when `delete_files` is false.
+        /// [`EngineError::NotResolved`]). Files are kept when `delete_files` is false.
     pub async fn remove(&self, hash: &str, delete_files: bool) -> Result<()> {
         let h = self.handle(hash)?;
         // Guard for the fork's `expect("TODO")` on unresolved metadata inside `Session::delete`.

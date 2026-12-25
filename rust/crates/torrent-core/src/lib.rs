@@ -22,6 +22,7 @@ mod library;
 mod rss_poll;
 mod settings;
 mod stream;
+mod tracker_edit;
 
 pub use control::{
     AddTorrentRequest, FileDetail, FileEntry, FilePieceMap, FilePriority, TorrentDetail,
@@ -192,6 +193,9 @@ pub struct TorrentEngine {
     stream_server: Mutex<Option<Arc<torrent_stream::StreamServer>>>,
     /// Running direct HTTP downloads, keyed by download id.
     http_tasks: Mutex<HashMap<String, http_downloads::HttpTask>>,
+    /// Tracker lists edited in this session, keyed by info hash. Torrents without an entry use
+    /// the trackers of their own source.
+    tracker_state: Mutex<HashMap<String, Vec<String>>>,
 }
 
 impl std::fmt::Debug for TorrentEngine {
@@ -295,6 +299,7 @@ impl TorrentEngine {
             policy_paused: Mutex::new(Vec::new()),
             stream_server: Mutex::new(None),
             http_tasks: Mutex::new(HashMap::new()),
+            tracker_state: Mutex::new(HashMap::new()),
         })
     }
 
