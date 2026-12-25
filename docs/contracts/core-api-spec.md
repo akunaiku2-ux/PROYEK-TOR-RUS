@@ -95,3 +95,26 @@ The session and library surface is now live. All calls are additive; no M0 name 
 - Paths are passed as UTF-8 strings across FFI; invalid UTF-8 is an error, not a panic.
 - All numeric DTO fields that can be large use `u64`; the FFI never receives a 50 000-element JSON array.
 - Versioning: semver on `core-contract-v<MAJOR.MINOR.PATCH>`; M0 tag is `core-contract-v0.1.0`.
+
+## Names of BAB 13.3
+
+The methods of BAB 13.3 are implemented under these names. Where the name differs, the BAB name is
+listed with the one in this release. Behaviour follows the BAB description, except as noted above.
+
+| BAB 13.3 name | In this release |
+|---|---|
+| `initialize` | `TorrentEngine::new` and `start()` |
+| `get_settings()` | `list_settings()` (and `get_setting(key)`) |
+| `update_settings(patch)` | `update_settings(patch)` |
+| `export_config_json()` / `import_config_json(json)` | `export_settings()` / `import_settings(json)` |
+| `upsert_proxy(input)` / `delete_proxy(id)` | `add_proxy(input)` / `remove_proxy(id)` |
+| `set_active_proxy`, `probe_proxy`, `list_proxies` | same names |
+| `upsert_rss_feed(input)` / `delete_rss_feed(id)` | `add_rss_feed(input)` / `remove_rss_feed(id)` |
+| `list_rss_feeds`, `list_rss_items`, `poll_rss_feed_now` | same names |
+| `upsert_playback_progress` / `list_continue_watching` / `clear_playback_history` | `save_playback` / `continue_watching` / `clear_playback` |
+| `get_redacted_logs(limit)` / `clear_logs()` | `recent_logs()` (returns `Vec<String>`) / `clear_logs()` |
+| `subscribe_events()` | `subscribe()` in Rust; `set_event_listener` in the FFI |
+| `add_tracker`, `remove_tracker`, `revoke_stream_token` | same names |
+| `get_storage_breakdown`, `evict_stream_cache_now`, `clear_cache_category` | same names |
+| `probe_http_url`, `enqueue_http_download`, `list_http_downloads`, `pause_http_download`, `resume_http_download`, `cancel_http_download` | same names |
+| `self_check` | same name; reports SQLite, data directory, loopback bind and engine state |
