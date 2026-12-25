@@ -156,6 +156,12 @@ pub enum TextKey {
     TabPieces,
     TabFiles,
     TabTrackers,
+    SortLabel,
+    SortByName,
+    SortByProgress,
+    SortByDownloadSpeed,
+    SortByPeers,
+    SortByRatio,
 }
 
 const ALL_KEYS: &[TextKey] = &[
@@ -282,6 +288,12 @@ const ALL_KEYS: &[TextKey] = &[
     TextKey::TabPieces,
     TextKey::TabFiles,
     TextKey::TabTrackers,
+    TextKey::SortLabel,
+    TextKey::SortByName,
+    TextKey::SortByProgress,
+    TextKey::SortByDownloadSpeed,
+    TextKey::SortByPeers,
+    TextKey::SortByRatio,
 ];
 
 pub fn en(key: TextKey) -> &'static str {
@@ -409,6 +421,12 @@ pub fn en(key: TextKey) -> &'static str {
         TextKey::TabPieces => "Pieces",
         TextKey::TabFiles => "Files",
         TextKey::TabTrackers => "Trackers",
+        TextKey::SortLabel => "Sort",
+        TextKey::SortByName => "Name",
+        TextKey::SortByProgress => "Progress",
+        TextKey::SortByDownloadSpeed => "Download speed",
+        TextKey::SortByPeers => "Peers",
+        TextKey::SortByRatio => "Ratio",
     }
 }
 
@@ -537,6 +555,12 @@ pub fn id(key: TextKey) -> &'static str {
         TextKey::TabPieces => "Bagian",
         TextKey::TabFiles => "Berkas",
         TextKey::TabTrackers => "Tracker",
+        TextKey::SortLabel => "Urutkan",
+        TextKey::SortByName => "Nama",
+        TextKey::SortByProgress => "Progres",
+        TextKey::SortByDownloadSpeed => "Kecepatan unduh",
+        TextKey::SortByPeers => "Peer",
+        TextKey::SortByRatio => "Rasio",
     }
 }
 
@@ -568,7 +592,7 @@ mod tests {
     #[test]
     fn parity_count_matches() {
         // If this compiles and iterates all keys, EN and ID are at parity by construction.
-        assert_eq!(ALL_KEYS.len(), 123);
+        assert_eq!(ALL_KEYS.len(), 129);
     }
 
     #[test]

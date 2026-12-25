@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -152,7 +153,10 @@ fun WavyProgressBar(
     Canvas(
         modifier = modifier
             .height(height)
-            .semantics { contentDescription = "Progress ${Formatters.percent(p)}" }
+            .semantics {
+                contentDescription = "Progress ${Formatters.percent(p)}"
+                stateDescription = Formatters.percent(p)
+            }
     ) {
         val stroke = Stroke(width = size.height, cap = StrokeCap.Round)
         drawLine(
