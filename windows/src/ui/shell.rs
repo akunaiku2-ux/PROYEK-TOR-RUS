@@ -18,6 +18,7 @@ use crate::ui;
 pub struct App {
     pub state: AppState,
     tray_rx: Option<Receiver<Message>>,
+    tray_tooltip: String,
 }
 
 /// Pure keyboard-shortcut mapping (master §8.5), unit-tested at the bottom of
@@ -107,7 +108,14 @@ impl App {
             state.settings.default_player = p.to_string_lossy().into_owned();
         }
 
-        (App { state, tray_rx }, Command::none())
+        (
+            App {
+                state,
+                tray_rx,
+                tray_tooltip: String::new(),
+            },
+            Command::none(),
+        )
     }
 
     fn update(&mut self, message: Message) -> Command<Message> {
@@ -118,6 +126,11 @@ impl App {
             }
         }
         tasks.push(self.state.update(message));
+        let tip = platform::tray::tooltip_text(self.state.status.down, self.state.status.up);
+        if tip != self.tray_tooltip {
+            platform::tray::update_tooltip(&tip);
+            self.tray_tooltip = tip;
+        }
         Command::batch(tasks)
     }
 

@@ -7,7 +7,7 @@ use crate::state::app_state::Message;
 #[cfg(windows)]
 pub fn spawn_tray(tx: std::sync::mpsc::Sender<Message>) -> Result<(), String> {
     use tray_icon::menu::{IsMenuItem, Menu, MenuEvent, MenuItem};
-    use tray_icon::{Icon, TrayIconBuilder};
+    use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
     let menu = Menu::new();
     let open = MenuItem::with_id("open", "Open", true, None);
@@ -29,6 +29,7 @@ pub fn spawn_tray(tx: std::sync::mpsc::Sender<Message>) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
 
+    let tx_click = tx.clone();
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
         let msg = match event.id().as_ref() {
             "open" => Message::TrayOpen,
@@ -41,8 +42,26 @@ pub fn spawn_tray(tx: std::sync::mpsc::Sender<Message>) -> Result<(), String> {
         let _ = tx.send(msg);
     }));
 
-    // Keep the tray icon alive for the process lifetime.
-    std::mem::forget(tray);
+    // §8.5: left-click toggles the window (show/hide); other buttons open the menu.
+    TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
+        if matches!(
+            event,
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            }
+        ) {
+            let _ = tx_click.send(Message::TrayToggle);
+        }
+    }));
+
+    // Keep the tray icon alive for the process lifetime (tooltip updates need the handle).
+    // TrayIcon is Rc-based (not Send), so it lives in thread-local storage on the
+    // creating (main) thread — the same thread that later updates the tooltip.
+    TRAY_ICON.with(|slot| {
+        *slot.borrow_mut() = Some(tray);
+    });
     Ok(())
 }
 
@@ -71,4 +90,45 @@ fn tray_icon_rgba() -> (Vec<u8>, u32, u32) {
 #[cfg(not(windows))]
 pub fn spawn_tray(_tx: std::sync::mpsc::Sender<Message>) -> Result<(), String> {
     Ok(())
+}
+
+/// Summary tooltip text (master §8.5: download/upload speeds at a glance).
+pub fn tooltip_text(down: f64, up: f64) -> String {
+    format!(
+        "Alirin ↓ {} • ↑ {}",
+        crate::state::format::format_speed(down),
+        crate::state::format::format_speed(up)
+    )
+}
+
+#[cfg(windows)]
+thread_local! {
+    static TRAY_ICON: std::cell::RefCell<Option<tray_icon::TrayIcon>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Update the live tray tooltip (called from the shell when speeds change).
+#[cfg(windows)]
+pub fn update_tooltip(text: &str) {
+    TRAY_ICON.with(|slot| {
+        if let Some(icon) = slot.borrow().as_ref() {
+            let _ = icon.set_tooltip(Some(text));
+        }
+    });
+}
+
+#[cfg(not(windows))]
+pub fn update_tooltip(_text: &str) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tooltip_shows_both_speeds() {
+        let tip = tooltip_text(12_400_000.0, 1_200_000.0);
+        assert!(tip.contains('↓'), "tooltip missing download arrow: {tip}");
+        assert!(tip.contains('↑'), "tooltip missing upload arrow: {tip}");
+        assert!(tip.len() > 12, "tooltip too short: {tip}");
+    }
 }

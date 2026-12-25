@@ -76,7 +76,8 @@ berbeda. Semuanya tercakup pada skrip **`docs/uat-checklist.md`** (dijalankan sa
     marker artifact `signing-status-signed-release` terbit di setiap build (dapat diverifikasi publik)
 - **Bukti Windows:**
   - `app-windows-x64-portable.zip` **5.084.778 B** + EXE hasil build release (LTO thin, stripped)
-  - Smoke test CI: **`--version`** mencetak `Alirin <ver> (torrent-core <ver>)` exit 0;
+  - Smoke test CI: **`--version`** mencetak `Alirin v<ver> (pure-rust windows-x64)` (§8.5)
+    exit 0 (versi engine tampak pada baris `--self-check`);
     **`--self-check`** (paths, facade engine, paritas i18n EN/ID) exit 0
   - Isi zip diasersi CI (§9.2): `*.exe`, `portable.mode`, `README-PORTABLE.txt`, `NOTICE-UI.md`,
     `NOTICE-CORE.md`
@@ -155,7 +156,8 @@ core: `clear_cache_category` **sudah diekspor** (branch PR #16 @ `b305fe9` — m
   Home (§9.1 "[Sort ▾]"). Melengkapi §8.5: pemetaan shortcut kini **fungsi murni teruji**
   (`shortcut_message` — Ctrl+V/O/F/I/P/,/N, Space/Enter/Del/Esc/F5), **dialog konfirmasi hapus**
   (Remove Only vs Remove and Delete Files; Esc membatalkan / membersihkan seleksi), dan
-  **drag-and-drop file `.torrent`** ke jendela membuka Add dialog.
+  **drag-and-drop file `.torrent`** ke jendela membuka Add dialog, dan **tray §8.5** lengkap:
+  klik kiri ikon = tampil/sembunyi jendela, tooltip dinamis mengikuti status.
 - §12.3: `@Immutable` seluruh model UI + model gateway, `key`/`contentType` pada SEMUA lazy list,
   `PieceMapCanvas` render `drawRect` langsung, TalkBack `contentDescription`/`stateDescription`,
   `tabular-nums` (`fontFeatureSettings "tnum"`), Windows `iced` event-driven (idle CPU rendah).

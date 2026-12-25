@@ -245,6 +245,7 @@ pub struct AppState {
     pub torrents: Vec<TorrentRow>,
     pub selected_id: Option<u64>,
     pub pending_delete: Option<u64>,
+    pub window_hidden: bool,
     pub add_dialog_open: bool,
     pub add: AddDialogState,
     pub settings: SettingsState,
@@ -404,6 +405,7 @@ pub enum Message {
     ConfigLoaded(Result<SettingsState, String>),
     CloseRequested(iced::window::Id),
     TrayOpen,
+    TrayToggle,
     TrayQuit,
     WindowFound(Option<iced::window::Id>),
     Tick,
@@ -771,16 +773,29 @@ impl AppState {
             },
             Message::CloseRequested(id) => {
                 // Close button minimizes to tray (UI spec §8.5); the tray "Quit" item exits.
+                self.window_hidden = true;
                 iced::window::set_mode(id, iced::window::Mode::Hidden)
+            }
+            Message::TrayToggle => {
+                // §8.5: left-click on the tray icon shows/hides the window.
+                if self.window_hidden {
+                    iced::window::latest().map(Message::WindowFound)
+                } else {
+                    iced::window::latest().map(|o| o.map_or(Message::NoOp, Message::CloseRequested))
+                }
             }
             Message::TrayOpen => iced::window::latest().map(Message::WindowFound),
             Message::TrayQuit => iced::exit(),
             Message::WindowFound(found) => match found {
-                Some(id) => Command::batch(vec![
-                    iced::window::set_mode(id, iced::window::Mode::Windowed),
-                    iced::window::gain_focus(id),
-                ]),
+                Some(id) => {
+                    self.window_hidden = false;
+                    Command::batch(vec![
+                        iced::window::set_mode(id, iced::window::Mode::Windowed),
+                        iced::window::gain_focus(id),
+                    ])
+                }
                 None => {
+                    self.window_hidden = false;
                     let (id, _opened) = iced::window::open(iced::window::Settings::default());
                     Command::batch(vec![
                         _opened.discard(),
@@ -1252,6 +1267,18 @@ mod tests {
             s.toast.as_deref(),
             Some("Only .torrent files can be dropped")
         );
+    }
+
+    #[test]
+    fn tray_toggle_tracks_window_visibility() {
+        let mut s = AppState::default();
+        assert!(!s.window_hidden, "window starts visible");
+        // Showing (or creating) the window clears the hidden flag.
+        let _ = s.update(Message::WindowFound(None));
+        assert!(!s.window_hidden);
+        // Toggle queries the window manager; issuing it must not corrupt state.
+        let _ = s.update(Message::TrayToggle);
+        assert!(!s.window_hidden);
     }
 
     #[test]
