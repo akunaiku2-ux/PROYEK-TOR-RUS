@@ -65,5 +65,8 @@ TROUBLESHOOTING
 * Stream won't start: ensure mpv or VLC is installed, or set a custom player path in Settings.
 * "No peers": check Network > DHT/PEX/LSD and that no firewall blocks the listen port.
 * Portable data grows: use Storage > Cache Cleaner to evict Stream-Only cache by LRU.
+* Closing the window: while a transfer is running it minimizes to the tray instead of
+  quitting (toggle in Settings > "Close to tray while transferring"); left-click the
+  tray icon to show/hide the window, and use the tray menu's Exit to quit for good.
 
 This is free software under the Apache-2.0 license. See NOTICE-UI.md / NOTICE-CORE.md.

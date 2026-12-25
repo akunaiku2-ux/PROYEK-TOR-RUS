@@ -123,6 +123,7 @@ pub enum TextKey {
     Diagnostics,
     CleanerTitle,
     KeepScreenOn,
+    CloseToTray,
     DefaultPlayer,
     SelectTorrent,
     NothingToShow,
@@ -255,6 +256,7 @@ const ALL_KEYS: &[TextKey] = &[
     TextKey::Diagnostics,
     TextKey::CleanerTitle,
     TextKey::KeepScreenOn,
+    TextKey::CloseToTray,
     TextKey::DefaultPlayer,
     TextKey::SelectTorrent,
     TextKey::NothingToShow,
@@ -388,6 +390,7 @@ pub fn en(key: TextKey) -> &'static str {
         TextKey::Diagnostics => "Diagnostics",
         TextKey::CleanerTitle => "Storage & Cache Cleaner",
         TextKey::KeepScreenOn => "Keep screen on while playing",
+        TextKey::CloseToTray => "Close to tray while transferring",
         TextKey::DefaultPlayer => "Default external player",
         TextKey::SelectTorrent => "Select a torrent",
         TextKey::NothingToShow => "Nothing to show yet",
@@ -522,6 +525,7 @@ pub fn id(key: TextKey) -> &'static str {
         TextKey::Diagnostics => "Diagnostik",
         TextKey::CleanerTitle => "Pembersih Penyimpanan & Cache",
         TextKey::KeepScreenOn => "Layar tetap menyala saat memutar",
+        TextKey::CloseToTray => "Tutup ke tray saat transfer",
         TextKey::DefaultPlayer => "Pemutar eksternal bawaan",
         TextKey::SelectTorrent => "Pilih sebuah torrent",
         TextKey::NothingToShow => "Belum ada yang ditampilkan",
@@ -592,7 +596,7 @@ mod tests {
     #[test]
     fn parity_count_matches() {
         // If this compiles and iterates all keys, EN and ID are at parity by construction.
-        assert_eq!(ALL_KEYS.len(), 129);
+        assert_eq!(ALL_KEYS.len(), 130);
     }
 
     #[test]
