@@ -62,7 +62,7 @@ fun RssScreen() {
             )
         } else {
             LazyColumn {
-                items(state.feeds, key = { it.id }) { feed ->
+                items(state.feeds, key = { it.id }, contentType = { "feed" }) { feed ->
                     Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                         Row(
                             modifier = Modifier.padding(12.dp),

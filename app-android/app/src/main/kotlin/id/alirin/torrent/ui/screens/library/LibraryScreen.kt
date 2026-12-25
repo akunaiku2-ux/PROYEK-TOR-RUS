@@ -74,7 +74,7 @@ fun LibraryScreen(onPlay: (String, Int) -> Unit) {
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(continueWatching, key = { "${it.first}-${it.second.index}" }) { (id, file) ->
+                items(continueWatching, key = { "${it.first}-${it.second.index}" }, contentType = { "continue" }) { (id, file) ->
                     Card(onClick = { onPlay(id, file.index) }) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(file.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium, maxLines = 2)
@@ -125,7 +125,7 @@ fun LibraryScreen(onPlay: (String, Int) -> Unit) {
             )
         } else {
             LazyColumn {
-                items(filtered, key = { "${it.first}-${it.second.index}" }) { (id, file) ->
+                items(filtered, key = { "${it.first}-${it.second.index}" }, contentType = { "media" }) { (id, file) ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,

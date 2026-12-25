@@ -99,11 +99,23 @@ jobs:
           Copy-Item $exe.FullName "$stage/$($exe.Name)"
           New-Item -ItemType File -Force -Path "$stage/portable.mode" | Out-Null
           Copy-Item "windows/README-PORTABLE.txt" "$stage/README-PORTABLE.txt"
-          if (Test-Path "NOTICE-UI.md") { Copy-Item "NOTICE-UI.md" "$stage/NOTICE-UI.md" }
-          if (Test-Path "NOTICE-CORE.md") { Copy-Item "NOTICE-CORE.md" "$stage/NOTICE-CORE.md" }
+          if (-not (Test-Path "NOTICE-UI.md")) { throw "NOTICE-UI.md missing - required in portable package (§9.2)" }
+          Copy-Item "NOTICE-UI.md" "$stage/NOTICE-UI.md"
+          if (-not (Test-Path "NOTICE-CORE.md")) { throw "NOTICE-CORE.md missing - required in portable package (§9.2)" }
+          Copy-Item "NOTICE-CORE.md" "$stage/NOTICE-CORE.md"
 
           $zip = "dist/app-windows-x64-portable.zip"
           Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+
+          # §9.2: assert the final zip contains every required entry.
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $entries = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path).Entries | ForEach-Object { $_.FullName }
+          $required = @("portable.mode", "README-PORTABLE.txt", "NOTICE-UI.md", "NOTICE-CORE.md")
+          foreach ($r in $required) {
+            if (-not ($entries | Where-Object { $_ -like "*/$r" -or $_ -eq $r })) { throw "zip missing required entry: $r" }
+          }
+          if (-not ($entries | Where-Object { $_ -like "*.exe" })) { throw "zip missing the .exe" }
+          Write-Host "Zip contents OK: $($entries -join ', ')"
           $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
           "$hash  app-windows-x64-portable.zip" | Out-File -Encoding ascii "dist/SHA256SUMS-windows.txt"
           $zipSize = [math]::Round((Get-Item $zip).Length / 1MB, 2)
