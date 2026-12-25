@@ -215,7 +215,7 @@ fn top_bar<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
         crate::state::i18n::t(state.lang, crate::state::i18n::TextKey::SearchPlaceholder),
         &state.search,
     )
-    .id(text_input::Id::new(crate::state::app_state::SEARCH_ID))
+    .id(iced::widget::Id::new(crate::state::app_state::SEARCH_ID))
     .on_input(Message::SearchChanged)
     .padding(8)
     .width(Length::Fixed(320.0));

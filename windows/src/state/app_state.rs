@@ -435,7 +435,7 @@ impl AppState {
             }
             Message::FocusSearch => {
                 self.search_focused = true;
-                iced::widget::operation::focus(iced::widget::text_input::Id::new(SEARCH_ID))
+                iced::widget::operation::focus(iced::widget::Id::new(SEARCH_ID))
             }
             Message::ToggleAddDialog(open) => {
                 self.add_dialog_open = open;
