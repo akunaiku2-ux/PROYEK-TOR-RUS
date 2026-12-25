@@ -103,6 +103,15 @@ Saat tag `core-ready-v1.0.0` terbit, AGENT-UI menjalankan langkah berikut (semua
 | 13 | Windows live | `EngineBridge` (windows/src/state/bridge.rs) sudah produksi-bound (facade asli, `TlsMode::WebpkiRoots`, never a mock) — M4: pegang handle engine + `start()` + perluas panggilan surface; jalankan 61 test + e2e tambahan |
 | 14 | Verifikasi | kedua CI hijau di `main`, marker `signing-status-signed-release`, lalu koordinasi M7 |
 
+Audit interface↔kontrak (2026-12-25): interface `TorrentGateway` SUDAH mencakup hampir seluruh
+surface kontrak; nol impor `uniffi` di luar paket `core` (arch separation bersih); 24 method
+gateway aktif dipakai layar. Keputusan pemetaan untuk M4-full: (a) `FilePriority.LOW` → `Normal`
+pada enum FFI (Skip/Normal/High); (b) `playbackProgress` baca → via `continue_watching`;
+(c) `setGlobalLimits` → via settings JSON/governor core; (d) `saveRssFeed` upsert → `add_rss_feed`
++ `set_rss_feed_enabled`; (e) `sessionDetail.peers` kosong sampai core mengekspor field peers
+(live_peers dari `TorrentSummary` tetap tampil). `clearCategory` → `clear_cache_category`
+(sedang di-wire core).
+
 Pembaruan 2026-12-25 (kontrak core di PR #16): **HTTP downloads, tracker edits, external stream URLs,
 piece map (`get_piece_map_for_file`), file priority, share limits, speed limits, inspect/preview,
 storage breakdown + evict stream cache, dan `on_app_foreground` SUDAH diekspor.** Belum diekspor:
