@@ -1166,10 +1166,8 @@ mod tests {
     async fn stream_only_ledger_survives_a_restart() {
         // Clean up before the engine opens its database. Removing the folder after that would
         // unlink the open database file, and the second session would start from an empty file.
-        let dir = std::env::temp_dir().join(format!(
-            "alirin-core-stream-ledger-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("alirin-core-stream-ledger-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let engine = TorrentEngine::new(CoreConfig {
             data_dir: dir.clone(),
