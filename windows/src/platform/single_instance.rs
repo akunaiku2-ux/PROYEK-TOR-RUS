@@ -231,8 +231,7 @@ mod tests {
 
     #[test]
     fn ipc_rejects_wrong_token() {
-        let dir = std::env::temp_dir()
-            .join(format!("alirin-ipc-bad-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("alirin-ipc-bad-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let (tx, rx) = std::sync::mpsc::channel();
         spawn_listener(&dir, tx);
