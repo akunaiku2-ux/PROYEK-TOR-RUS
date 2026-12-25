@@ -1091,12 +1091,14 @@ mod tests {
             r.ratio = ratio;
             r
         }
-        let mut s = AppState::default();
-        s.torrents = vec![
-            row(1, "Charlie", 90, 10.0, 1, 0.1),
-            row(2, "Alpha", 10, 100.0, 5, 2.0),
-            row(3, "Bravo", 50, 50.0, 50, 1.0),
-        ];
+        let mut s = AppState {
+            torrents: vec![
+                row(1, "Charlie", 90, 10.0, 1, 0.1),
+                row(2, "Alpha", 10, 100.0, 5, 2.0),
+                row(3, "Bravo", 50, 50.0, 50, 1.0),
+            ],
+            ..AppState::default()
+        };
         let ids = |st: &AppState| {
             st.visible_torrents()
                 .iter()
