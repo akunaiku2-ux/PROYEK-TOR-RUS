@@ -1164,8 +1164,18 @@ mod tests {
     /// to is kept, and an unreferenced folder is removed.
     #[tokio::test(flavor = "multi_thread")]
     async fn stream_only_ledger_survives_a_restart() {
-        let (engine, dir) = engine_in_temp("stream-ledger");
+        // Clean up before the engine opens its database. Removing the folder after that would
+        // unlink the open database file, and the second session would start from an empty file.
+        let dir = std::env::temp_dir().join(format!(
+            "alirin-core-stream-ledger-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
+        let engine = TorrentEngine::new(CoreConfig {
+            data_dir: dir.clone(),
+            tls: TlsMode::WebpkiRoots,
+        })
+        .unwrap();
         engine.start().await.unwrap();
         let hash = engine
             .add_stream_only_torrent(sample_torrent("ledger-restart"))
@@ -1202,22 +1212,9 @@ mod tests {
             .join("0000000000000000000000000000000000000000");
         std::fs::create_dir_all(&orphan).unwrap();
         let rows_before_shutdown = row_count(&engine.db);
-        // Flush the write-ahead log into the main file, then record what each file looks like.
-        engine
-            .db
-            .with_conn(|conn| {
-                conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
-                Ok(())
-            })
-            .unwrap();
-        let db_file = dir.join(DB_FILE);
-        let wal_file = dir.join(format!("{DB_FILE}-wal"));
-        let db_bytes_before = std::fs::metadata(&db_file).map(|m| m.len()).unwrap_or(0);
         engine.shutdown().await.unwrap();
         let rows_after_shutdown = row_count(&engine.db);
         drop(engine);
-        let db_bytes_after = std::fs::metadata(&db_file).map(|m| m.len()).unwrap_or(0);
-        let wal_exists = wal_file.exists();
 
         // Second session on the same data directory.
         let engine = TorrentEngine::new(CoreConfig {
@@ -1234,9 +1231,7 @@ mod tests {
                 panic!(
                     "ledger row lost: rows before_shutdown={rows_before_shutdown} \
                      after_shutdown={rows_after_shutdown} before_start={rows_before_start} \
-                     after_start={rows_after_start} db_bytes={db_bytes_before}/{db_bytes_after} \
-                     wal_after_drop={wal_exists} hash={hash} dir={}",
-                    dir.display()
+                     after_start={rows_after_start} hash={hash}"
                 )
             });
         assert_eq!(again.run_mode, "stream_only");

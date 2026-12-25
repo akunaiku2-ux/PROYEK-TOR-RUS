@@ -231,13 +231,13 @@ async fn paused_download_resumes_to_the_same_bytes() {
     assert!(dir.join("resume.bin.part").exists(), "partial file is kept");
 
     // A changed ETag refuses the resume, so the partial file is never mixed with another version.
-    let stale = Resume {
+    let r = Resume {
         total: body.len() as u64,
         etag: Some("\"v0\"".to_owned()),
         segments: segments.clone(),
     };
     let run = Arc::new(AtomicBool::new(false));
-    let refused = download_resumable(&url, &dir, &opts, Some(&stale), &run).await;
+    let refused = download_resumable(&url, &dir, &opts, Some(&r), &run).await;
     assert!(matches!(refused, Err(HttpError::SourceChanged)));
 
     // The matching state continues and finishes with the exact bytes.
