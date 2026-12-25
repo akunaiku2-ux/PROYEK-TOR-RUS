@@ -38,6 +38,7 @@ No codec DLL is bundled. HEVC / AV1 / 10-bit / MKV partial / EAC3 / DTS / ASS su
 --------------------------------------------------
 KEYBOARD SHORTCUTS
 --------------------------------------------------
+  Ctrl+N        Add torrent (open Add dialog)
   Ctrl+V        Detect magnet/URL in clipboard -> open Add dialog
   Ctrl+O        Open .torrent file dialog
   Ctrl+F        Focus search
@@ -49,6 +50,7 @@ KEYBOARD SHORTCUTS
   Ctrl+,        Settings
   F5            Refresh / re-announce
   Esc           Close modal / clear selection
+  Drag & Drop   Drop a .torrent file onto the window -> Add dialog
 
 --------------------------------------------------
 HEADLESS FLAGS (CI / scripting)

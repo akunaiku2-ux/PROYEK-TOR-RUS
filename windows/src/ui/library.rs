@@ -98,7 +98,7 @@ fn library_row<'a>(
                     .size(12)
                     .color(pal.error)
             )
-            .on_press(Message::DeleteTorrent(t.id))
+            .on_press(Message::RequestDelete(t.id))
             .padding(ui::pad_inset(6.0, 12.0)),
         ]
         .spacing(6)

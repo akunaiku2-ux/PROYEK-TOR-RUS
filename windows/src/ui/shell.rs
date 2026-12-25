@@ -10,6 +10,7 @@ use iced::{Alignment::Center, Element, Fill, Length, Subscription, Task as Comma
 
 use crate::platform;
 use crate::state::app_state::{AppState, Message};
+use crate::state::i18n::{TextKey, t};
 use crate::state::{View, bridge::EngineBridge, portable};
 use crate::theme::palette::Palette;
 use crate::ui;
@@ -17,6 +18,45 @@ use crate::ui;
 pub struct App {
     pub state: AppState,
     tray_rx: Option<Receiver<Message>>,
+}
+
+/// Pure keyboard-shortcut mapping (master §8.5), unit-tested at the bottom of
+/// this module. Returns the reducer message for a key event, or `None` to let
+/// the focused widget handle the key normally.
+pub fn shortcut_message(key: &Key, modifiers: iced::keyboard::Modifiers) -> Option<Message> {
+    if modifiers.control() {
+        return match key {
+            Key::Character(c) if c.as_str().eq_ignore_ascii_case("v") => {
+                Some(Message::ClipboardPaste)
+            }
+            Key::Character(c) if c.as_str().eq_ignore_ascii_case("o") => {
+                Some(Message::OpenTorrentFile)
+            }
+            Key::Character(c) if c.as_str().eq_ignore_ascii_case("f") => {
+                Some(Message::FocusSearch)
+            }
+            Key::Character(c) if c.as_str().eq_ignore_ascii_case("i") => {
+                Some(Message::ToggleDetail)
+            }
+            Key::Character(c) if c.as_str().eq_ignore_ascii_case("p") => {
+                Some(Message::TogglePauseAll)
+            }
+            Key::Character(c) if c.as_str() == "," => Some(Message::Navigate(View::Settings)),
+            Key::Character(c) if c.as_str().eq_ignore_ascii_case("n") => {
+                Some(Message::ToggleAddDialog(true))
+            }
+            _ => None,
+        };
+    }
+    match key {
+        Key::Named(key::Named::Space) => Some(Message::SpacePressed),
+        Key::Named(key::Named::Enter) => Some(Message::EnterPressed),
+        Key::Named(key::Named::Delete) => Some(Message::DeletePressed),
+        Key::Named(key::Named::Escape) => Some(Message::EscapePressed),
+        // F5 refresh tick; tracker re-announce lands with the live engine (M4).
+        Key::Named(key::Named::F5) => Some(Message::Tick),
+        _ => None,
+    }
 }
 
 impl App {
@@ -115,38 +155,18 @@ impl App {
             else {
                 return None;
             };
-            if modifiers.control() {
-                return match &key {
-                    Key::Character(c) if c.as_str().eq_ignore_ascii_case("n") => {
-                        Some(Message::ToggleAddDialog(true))
-                    }
-                    Key::Character(c) if c.as_str().eq_ignore_ascii_case("v") => {
-                        Some(Message::ClipboardPaste)
-                    }
-                    Key::Character(c) if c.as_str().eq_ignore_ascii_case("p") => {
-                        Some(Message::TogglePauseAll)
-                    }
-                    Key::Character(c) if c.as_str().eq_ignore_ascii_case("i") => {
-                        Some(Message::ToggleDetail)
-                    }
-                    Key::Character(c) if c.as_str().eq_ignore_ascii_case("f") => {
-                        Some(Message::FocusSearch)
-                    }
-                    _ => None,
-                };
-            }
-            match key {
-                Key::Named(key::Named::Space) => Some(Message::SpacePressed),
-                Key::Named(key::Named::Enter) => Some(Message::EnterPressed),
-                Key::Named(key::Named::Delete) => Some(Message::DeletePressed),
-                Key::Named(key::Named::Escape) => Some(Message::EscapePressed),
-                _ => None,
-            }
+            shortcut_message(&key, modifiers)
+        });
+
+        // §8.5 drag-and-drop: a dropped .torrent opens the Add dialog.
+        let drops = iced::window::events().filter_map(|event| match event {
+            iced::window::Event::FileDropped(path) => Some(Message::TorrentFileDropped(path)),
+            _ => None,
         });
 
         let ticks = iced::time::every(Duration::from_millis(500)).map(|_| Message::Tick);
         let closes = iced::window::close_requests().map(Message::CloseRequested);
-        Subscription::batch(vec![keys, ticks, closes])
+        Subscription::batch(vec![keys, drops, ticks, closes])
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -198,10 +218,16 @@ impl App {
             None => stack![base],
         };
 
-        if state.add_dialog_open {
-            stack![with_toast, ui::add_dialog::view(state, pal)].into()
+        let with_delete: Element<'_, Message> = if state.pending_delete.is_some() {
+            stack![with_toast, delete_confirm_layer(state, pal)].into()
         } else {
             with_toast.into()
+        };
+
+        if state.add_dialog_open {
+            stack![with_delete, ui::add_dialog::view(state, pal)].into()
+        } else {
+            with_delete
         }
     }
 }
@@ -381,6 +407,79 @@ fn toast_layer<'a>(msg: &str, pal: Palette) -> Element<'a, Message> {
     .into()
 }
 
+/// §8.5 delete confirmation: Remove Only vs Remove And Delete Files.
+fn delete_confirm_layer<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
+    let name = state
+        .pending_delete
+        .and_then(|id| state.torrents.iter().find(|t| t.id == id))
+        .map(|t| t.name.clone())
+        .unwrap_or_default();
+    let card = container(
+        column![
+            text(t(state.lang, TextKey::Delete))
+                .size(18)
+                .color(pal.on_surface),
+            ui::vspace(6.0),
+            text(name).size(14).color(pal.on_surface_variant),
+            ui::vspace(16.0),
+            row![
+                button(
+                    text(t(state.lang, TextKey::RemoveOnly))
+                        .size(13)
+                        .color(pal.on_surface),
+                )
+                .on_press(Message::ConfirmDelete(false))
+                .padding(ui::pad_inset(8.0, 14.0)),
+                button(
+                    text(t(state.lang, TextKey::RemoveAndDelete))
+                        .size(13)
+                        .color(pal.error),
+                )
+                .on_press(Message::ConfirmDelete(true))
+                .padding(ui::pad_inset(8.0, 14.0)),
+                button(text(t(state.lang, TextKey::Cancel)).size(13).color(pal.on_surface))
+                    .on_press(Message::CancelDelete)
+                    .padding(ui::pad_inset(8.0, 14.0)),
+            ]
+            .spacing(8)
+            .align_y(Center),
+        ]
+        .spacing(0),
+    )
+    .padding(24)
+    .width(Length::Fixed(460.0))
+    .style(move |_t: &Theme| ui::card(pal, ui::RADIUS_LG));
+
+    container(
+        container(card)
+            .width(Fill)
+            .height(Fill)
+            .center_x(Fill)
+            .center_y(Fill),
+    )
+    .width(Fill)
+    .height(Fill)
+    .style(move |_t: &Theme| container::Style {
+        text_color: None,
+        background: Some(iced::Background::Color(iced::Color {
+            a: 0.55,
+            ..pal.background
+        })),
+        border: iced::Border {
+            color: iced::Color::TRANSPARENT,
+            width: 0.0,
+            radius: 0.0.into(),
+        },
+        shadow: iced::Shadow {
+            color: iced::Color::TRANSPARENT,
+            offset: iced::Vector::new(0.0, 0.0),
+            blur_radius: 0.0,
+        },
+        snap: false,
+    })
+    .into()
+}
+
 // ---------------------------------------------------------------------------
 // Entry point used by `main.rs`
 // ---------------------------------------------------------------------------
@@ -396,8 +495,84 @@ pub fn run(tray_rx: Option<Receiver<Message>>) -> iced::Result {
     .title(App::title)
     .theme(App::theme)
     .subscription(App::subscription)
-    .window_size((1180.0, 760.0))
+    .window_size((1280.0, 760.0))
     .centered()
     .exit_on_close_request(false)
     .run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::keyboard::Modifiers;
+
+    fn ctrl() -> Modifiers {
+        Modifiers::CTRL
+    }
+
+    fn char_key(c: &str) -> Key {
+        Key::Character(c.into())
+    }
+
+    #[test]
+    fn ctrl_shortcuts_map_to_spec_messages() {
+        assert!(matches!(
+            shortcut_message(&char_key("v"), ctrl()),
+            Some(Message::ClipboardPaste)
+        ));
+        assert!(matches!(
+            shortcut_message(&char_key("O"), ctrl()),
+            Some(Message::OpenTorrentFile)
+        ));
+        assert!(matches!(
+            shortcut_message(&char_key("f"), ctrl()),
+            Some(Message::FocusSearch)
+        ));
+        assert!(matches!(
+            shortcut_message(&char_key("i"), ctrl()),
+            Some(Message::ToggleDetail)
+        ));
+        assert!(matches!(
+            shortcut_message(&char_key("p"), ctrl()),
+            Some(Message::TogglePauseAll)
+        ));
+        assert!(matches!(
+            shortcut_message(&char_key(","), ctrl()),
+            Some(Message::Navigate(View::Settings))
+        ));
+        assert!(matches!(
+            shortcut_message(&char_key("n"), ctrl()),
+            Some(Message::ToggleAddDialog(true))
+        ));
+        assert!(shortcut_message(&char_key("x"), ctrl()).is_none());
+    }
+
+    #[test]
+    fn plain_shortcuts_map_to_spec_messages() {
+        let none = Modifiers::NONE;
+        assert!(matches!(
+            shortcut_message(&Key::Named(key::Named::Space), none),
+            Some(Message::SpacePressed)
+        ));
+        assert!(matches!(
+            shortcut_message(&Key::Named(key::Named::Enter), none),
+            Some(Message::EnterPressed)
+        ));
+        assert!(matches!(
+            shortcut_message(&Key::Named(key::Named::Delete), none),
+            Some(Message::DeletePressed)
+        ));
+        assert!(matches!(
+            shortcut_message(&Key::Named(key::Named::Escape), none),
+            Some(Message::EscapePressed)
+        ));
+        assert!(matches!(
+            shortcut_message(&Key::Named(key::Named::F5), none),
+            Some(Message::Tick)
+        ));
+        assert!(
+            shortcut_message(&char_key("v"), none).is_none(),
+            "plain V must keep typing into the search field"
+        );
+    }
 }
