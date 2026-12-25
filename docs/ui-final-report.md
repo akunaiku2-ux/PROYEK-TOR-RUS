@@ -100,7 +100,7 @@ Saat tag `core-ready-v1.0.0` terbit, AGENT-UI menjalankan langkah berikut (semua
 | 10a | Platform | `on_app_foreground(is_foreground)`, `set_stream_cache_quota_bytes(bytes)` |
 | 11 | Events | `set_event_listener(EventListener)` → stream ke UI; setelah `shutdown()` pasang ulang listener |
 | 12 | Matikan preview | hapus pemakaian `PreviewTorrentGateway` dari jalur debug twin production-adjacent; main/release = `UniFFITorrentGateway` saja |
-| 13 | Windows live | sambung `windows/` ke `torrent-core` (path) sesuai surface yang sama; jalankan 61 test + e2e tambahan |
+| 13 | Windows live | `EngineBridge` (windows/src/state/bridge.rs) sudah produksi-bound (facade asli, `TlsMode::WebpkiRoots`, never a mock) — M4: pegang handle engine + `start()` + perluas panggilan surface; jalankan 61 test + e2e tambahan |
 | 14 | Verifikasi | kedua CI hijau di `main`, marker `signing-status-signed-release`, lalu koordinasi M7 |
 
 Pembaruan 2026-12-25 (kontrak core di PR #16): **HTTP downloads, tracker edits, external stream URLs,
