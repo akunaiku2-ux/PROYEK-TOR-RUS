@@ -727,6 +727,31 @@ impl TorrentEngine {
         guard(|| Ok(self.inner.close_stream(&session_id)?))
     }
 
+    /// Grants an external-player URL for one file. `ttl_secs` is clamped to 15 minutes..24 hours.
+    pub fn open_external_stream(
+        &self,
+        id: String,
+        file_index: u32,
+        ttl_secs: Option<u64>,
+    ) -> Result<StreamRecord, FfiError> {
+        guard(|| {
+            let session = self
+                .runtime
+                .block_on(self.inner.open_external_stream(&id, file_index, ttl_secs))?;
+            Ok(StreamRecord {
+                session_id: session.session_id,
+                stream_url: session.stream_url,
+                file_name: session.file_name,
+                total_bytes: session.total_bytes,
+            })
+        })
+    }
+
+    /// Revokes the external URL of one stream session now.
+    pub fn revoke_stream_token(&self, session_id: String) -> Result<(), FfiError> {
+        guard(|| Ok(self.inner.revoke_stream_token(&session_id)?))
+    }
+
     pub fn list_torrents(&self) -> Result<Vec<TorrentSummary>, FfiError> {
         guard(|| {
             Ok(self

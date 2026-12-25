@@ -82,9 +82,11 @@ Tracker edits are exported: `list_trackers`, `add_tracker`, `remove_tracker`. An
 torrent with the full list, so its peers reconnect. Private torrents accept only the trackers of their
 metainfo, and removal is refused for them. The list lives for the session.
 
-Not yet exported: cache cleaner `clear_cache_category`, external stream URLs (`open_stream` with
-`external`, `ttl_secs`, `revoke_stream_token`), and the peers, web seeds and speed history fields of
-`TorrentDetailRecord`.
+External stream URLs are exported: `open_external_stream(id, file_index, ttl_secs)` and
+`revoke_stream_token(session_id)`. `close_stream` also revokes them.
+
+Not yet exported: cache cleaner `clear_cache_category`, and the peers, web seeds and speed history
+fields of `TorrentDetailRecord`.
 Not exported under the BAB name: `update_settings(patch)` is `import_settings(json)`, which applies a
 partial object and is all or nothing. `subscribe_events` is `set_event_listener`, a callback, because
 the FFI cannot hand out a broadcast receiver.

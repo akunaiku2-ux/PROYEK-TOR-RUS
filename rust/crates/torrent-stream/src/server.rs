@@ -182,7 +182,15 @@ impl StreamServer {
         self.lock().revoke(token)
     }
 
-    /// Subtitle files next to the video at `video_path`, in the order their endpoint indexes use
+    /// The token of a grant URL (`http://host:port/<token>/<name>`): the first path segment.
+pub fn token_from_url(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("http://")?;
+    let path = rest.split_once('/')?.1;
+    let token = path.split('/').next()?;
+    (!token.is_empty()).then_some(token)
+}
+
+/// Subtitle files next to the video at `video_path`, in the order their endpoint indexes use
     /// (`/<token>/sub/<index>/<name>`). Subtitles in subfolders are included.
     pub fn subtitles_for(&self, video_path: &Path) -> Vec<SubtitleFile> {
         subtitle_list(video_path)
@@ -671,4 +679,20 @@ async fn read_piece_file(file: &PieceFile) -> io::Result<Vec<u8>> {
         out.extend_from_slice(&chunk);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::token_from_url;
+
+    #[test]
+    fn token_is_the_first_path_segment() {
+        assert_eq!(
+            token_from_url("http://127.0.0.1:8080/abc123/movie.mkv"),
+            Some("abc123")
+        );
+        assert_eq!(token_from_url("http://127.0.0.1:8080/"), None);
+        assert_eq!(token_from_url("https://127.0.0.1:8080/abc"), None);
+        assert_eq!(token_from_url("not a url"), None);
+    }
 }

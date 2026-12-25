@@ -196,6 +196,8 @@ pub struct TorrentEngine {
     /// Tracker lists edited in this session, keyed by info hash. Torrents without an entry use
     /// the trackers of their own source.
     tracker_state: Mutex<HashMap<String, Vec<String>>>,
+    /// Token of each external stream URL, keyed by stream session id, for revocation.
+    external_streams: Mutex<HashMap<String, String>>,
 }
 
 impl std::fmt::Debug for TorrentEngine {
@@ -300,6 +302,7 @@ impl TorrentEngine {
             stream_server: Mutex::new(None),
             http_tasks: Mutex::new(HashMap::new()),
             tracker_state: Mutex::new(HashMap::new()),
+            external_streams: Mutex::new(HashMap::new()),
         })
     }
 
@@ -342,6 +345,7 @@ impl TorrentEngine {
         if let Some(engine) = session {
             engine.shutdown().await;
             *locked(&self.stream_server)? = None;
+            locked(&self.external_streams)?.clear();
             locked(&self.policy_paused)?.clear();
             self.emit(CoreEvent::SessionStopped);
         }
