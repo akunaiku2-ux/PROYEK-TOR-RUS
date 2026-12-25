@@ -172,6 +172,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  audit:
+    name: cargo-audit (RUSTSEC, BAB 17)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - name: Install cargo-audit (prebuilt)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: Run cargo-audit
+        run: cargo audit --deny warnings
+
   lockfile:
     # Commits rust/Cargo.lock once, when it is missing (CORE-HC: Cargo.lock must be committed).
     # The lock is resolved here, in CI, because the sandbox has no cargo and no crates.io index access.
