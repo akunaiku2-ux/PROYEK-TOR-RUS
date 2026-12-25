@@ -1073,7 +1073,14 @@ mod tests {
 
     #[test]
     fn sort_orders_visible_torrents() {
-        fn row(id: u64, name: &str, verified: u64, down: f64, peers: u32, ratio: f64) -> TorrentRow {
+        fn row(
+            id: u64,
+            name: &str,
+            verified: u64,
+            down: f64,
+            peers: u32,
+            ratio: f64,
+        ) -> TorrentRow {
             let mut r = sample();
             r.id = id;
             r.name = name.into();

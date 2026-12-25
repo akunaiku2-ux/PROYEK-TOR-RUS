@@ -3,9 +3,7 @@
 use iced::widget::{button, column, container, progress_bar, row, text};
 use iced::{Alignment::Center, Element, Fill, Theme};
 
-use crate::state::app_state::{
-    AppState, BannerKind, Filter, Message, TorrentRow, TorrentState,
-};
+use crate::state::app_state::{AppState, BannerKind, Filter, Message, TorrentRow, TorrentState};
 use crate::state::format;
 use crate::state::i18n::{TextKey, t};
 use crate::theme::palette::Palette;
@@ -32,7 +30,9 @@ pub fn view<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
         None => ui::vspace(0.0),
     };
 
-    column![chips, ui::vspace(4.0), banner, list].spacing(0).into()
+    column![chips, ui::vspace(4.0), banner, list]
+        .spacing(0)
+        .into()
 }
 
 fn filter_chips<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
