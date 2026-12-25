@@ -1197,7 +1197,13 @@ mod tests {
             .join("stream_tmp")
             .join("0000000000000000000000000000000000000000");
         std::fs::create_dir_all(&orphan).unwrap();
+        let rows_before_shutdown = torrent_db::repo::list_torrents(&engine.db)
+            .unwrap()
+            .len();
         engine.shutdown().await.unwrap();
+        let rows_after_shutdown = torrent_db::repo::list_torrents(&engine.db)
+            .unwrap()
+            .len();
         drop(engine);
 
         // Second session on the same data directory.
@@ -1206,10 +1212,22 @@ mod tests {
             tls: TlsMode::WebpkiRoots,
         })
         .unwrap();
+        let rows_before_start = torrent_db::repo::list_torrents(&engine.db)
+            .unwrap()
+            .len();
         engine.start().await.unwrap();
+        let rows_after_start = torrent_db::repo::list_torrents(&engine.db)
+            .unwrap()
+            .len();
         let again = torrent_db::repo::get_torrent_by_hash(&engine.db, &hash)
             .unwrap()
-            .expect("the ledger row survives the restart");
+            .unwrap_or_else(|| {
+                panic!(
+                    "ledger row lost: rows before_shutdown={rows_before_shutdown} \
+                     after_shutdown={rows_after_shutdown} before_start={rows_before_start} \
+                     after_start={rows_after_start} hash={hash}"
+                )
+            });
         assert_eq!(again.run_mode, "stream_only");
         let entries = torrent_db::repo::list_stream_entries(&engine.db).unwrap();
         assert_eq!(entries.len(), 1);

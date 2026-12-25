@@ -253,7 +253,11 @@ async fn paused_download_resumes_to_the_same_bytes() {
         Outcome::Finished(path) => path,
         Outcome::Paused { .. } => panic!("nothing paused the resumed download"),
     };
-    assert_eq!(std::fs::read(&path).expect("read result"), body, "bytes differ");
+    assert_eq!(
+        std::fs::read(&path).expect("read result"),
+        body,
+        "bytes differ"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
