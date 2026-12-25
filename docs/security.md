@@ -25,8 +25,8 @@ under another name, the row says so.
 | `unwrap()` / `expect(` in non-test code | Audited. The only hits are constant regex compilation in `torrent-diag` (cannot fail), comments in `adapter.rs`, and code inside `#[cfg(test)]` modules. |
 | Every `unsafe` block has a `// SAFETY:` comment | Yes: `torrent-ffi/src/fd_bridge.rs`, `torrent-http/src/disk.rs` (2 blocks) |
 | No `openssl-sys`, `frostwire-rlibtorrent`, or GUI crate in `rust/Cargo.lock` | Confirmed by grep |
-| `ci-rust.yml` green (fmt, clippy `-D warnings`, test, cargo-deny, cargo-audit) | Pending: confirmed in CI on the M5 head before this file is final. |
-| `ci-ffi-check.yml` green (16 KB alignment, `rqbit` symbols, UniFFI Kotlin, `windows-latest` check) | Pending: confirmed in CI on the M5 head before this file is final. |
+| `ci-rust.yml` green (fmt, clippy `-D warnings`, test, cargo-deny, cargo-audit) | Yes on commit `647a33a`: run `51785049623` (all six jobs success) |
+| `ci-ffi-check.yml` green (16 KB alignment, `rqbit` symbols, UniFFI Kotlin, `windows-latest` check) | Yes on commit `647a33a`: run `51785049625` |
 
 ## Known gaps and accepted risks
 

@@ -1,6 +1,14 @@
 # Changelog: core (`rust/`)
 
-## Unreleased (M5 — security self-audit)
+## Unreleased (M3 close-out and M5 security self-audit)
+
+### M3 close-out
+- Stream-only ledger persistence is tested across a restart (`stream_only_ledger_survives_a_restart`).
+- HTTP download pause and resume are tested against the mock server (`paused_download_resumes_to_the_same_bytes`).
+  A resume with a changed ETag is refused with `SourceChanged`.
+- Tracker add and remove are tested on a live torrent (`tracker_edits_add_and_remove_on_a_live_torrent`).
+- `docs/contracts/core-api-spec.md`: the BAB 13.3 name table is checked against the code.
+- `rust/.cargo/config.toml` removed (handoff #10 closed).
 
 ### Added
 - `cargo-audit` job in `ci-rust.yml`, which runs `cargo audit --deny warnings` (BAB 17).
