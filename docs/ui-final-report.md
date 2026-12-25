@@ -152,7 +152,10 @@ core: `clear_cache_category` **sudah diekspor** (branch PR #16 @ `b305fe9` — m
   v1/v2, HTTP/HTTPS, tolak `javascript:`/`file:`), reducer murni (select/filter/**sort**,
   shortcut Space/Del/Esc/**Ctrl+F→fokus search**, **banner error/no-peers** `AppState::banner()`,
   Keep transition), format parity tnum-ready. Sort tampil sebagai tombol siklus di bar filter
-  Home (§9.1 "[Sort ▾]").
+  Home (§9.1 "[Sort ▾]"). Melengkapi §8.5: pemetaan shortcut kini **fungsi murni teruji**
+  (`shortcut_message` — Ctrl+V/O/F/I/P/,/N, Space/Enter/Del/Esc/F5), **dialog konfirmasi hapus**
+  (Remove Only vs Remove and Delete Files; Esc membatalkan / membersihkan seleksi), dan
+  **drag-and-drop file `.torrent`** ke jendela membuka Add dialog.
 - §12.3: `@Immutable` seluruh model UI + model gateway, `key`/`contentType` pada SEMUA lazy list,
   `PieceMapCanvas` render `drawRect` langsung, TalkBack `contentDescription`/`stateDescription`,
   `tabular-nums` (`fontFeatureSettings "tnum"`), Windows `iced` event-driven (idle CPU rendah).

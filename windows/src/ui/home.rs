@@ -180,7 +180,7 @@ fn torrent_row<'a>(t: &TorrentRow, state: &'a AppState, pal: Palette) -> Element
                 .size(12)
                 .color(pal.error)
         )
-        .on_press(Message::DeleteTorrent(t.id))
+        .on_press(Message::RequestDelete(t.id))
         .padding(ui::pad_inset(6.0, 10.0)),
     ]
     .spacing(6)

@@ -2,6 +2,8 @@
 //! The reducer keeps I/O side effects in `update` (returned `Command`s); all state transitions
 //! are easy to unit-test (UI-HC-14: no `todo!()`/`TODO()` crashes in the release build).
 
+use std::path::PathBuf;
+
 use crate::state::i18n::{Lang, TextKey};
 use iced::Task as Command;
 
@@ -242,6 +244,7 @@ pub struct AppState {
     pub theme: ThemeMode,
     pub torrents: Vec<TorrentRow>,
     pub selected_id: Option<u64>,
+    pub pending_delete: Option<u64>,
     pub add_dialog_open: bool,
     pub add: AddDialogState,
     pub settings: SettingsState,
@@ -351,6 +354,7 @@ pub enum Message {
     ToggleAddDialog(bool),
     AddTabChanged(AddTab),
     PickFile,
+    OpenTorrentFile,
     MagnetChanged(String),
     UrlChanged(String),
     FileChosen(String),
@@ -366,6 +370,10 @@ pub enum Message {
     TogglePlay(u64),
     KeepFile(u64),
     DeleteTorrent(u64),
+    RequestDelete(u64),
+    ConfirmDelete(bool),
+    CancelDelete,
+    TorrentFileDropped(PathBuf),
     SpacePressed,
     EnterPressed,
     DeletePressed,
@@ -449,6 +457,12 @@ impl AppState {
                 Command::none()
             }
             Message::PickFile => Command::perform(pick_torrent_file(), std::convert::identity),
+            Message::OpenTorrentFile => {
+                self.add = AddDialogState::default();
+                self.add.tab = AddTab::Torrent;
+                self.add_dialog_open = true;
+                Command::perform(pick_torrent_file(), std::convert::identity)
+            }
             Message::MagnetChanged(s) => {
                 self.add.magnet = s;
                 Command::none()
@@ -561,17 +575,20 @@ impl AppState {
             }
             Message::DeletePressed => {
                 if let Some(id) = self.selected_id {
-                    self.update(Message::DeleteTorrent(id))
+                    self.update(Message::RequestDelete(id))
                 } else {
                     Command::none()
                 }
             }
             Message::EscapePressed => {
-                if self.add_dialog_open {
+                if self.pending_delete.is_some() {
+                    self.update(Message::CancelDelete)
+                } else if self.add_dialog_open {
                     self.update(Message::ToggleAddDialog(false))
-                } else if self.show_detail {
-                    self.update(Message::ToggleDetailPanel(false))
                 } else {
+                    // §8.5: Esc closes modal / clears selection.
+                    self.selected_id = None;
+                    self.show_detail = false;
                     Command::none()
                 }
             }
@@ -616,6 +633,43 @@ impl AppState {
                 if self.selected_id == Some(id) {
                     self.selected_id = None;
                     self.show_detail = false;
+                }
+                Command::none()
+            }
+            Message::RequestDelete(id) => {
+                if self.torrents.iter().any(|t| t.id == id) {
+                    self.pending_delete = Some(id);
+                }
+                Command::none()
+            }
+            Message::ConfirmDelete(delete_files) => {
+                if let Some(id) = self.pending_delete.take() {
+                    let cmd = self.update(Message::DeleteTorrent(id));
+                    if delete_files {
+                        self.toast = Some("Torrent and files removed".into());
+                    }
+                    cmd
+                } else {
+                    Command::none()
+                }
+            }
+            Message::CancelDelete => {
+                self.pending_delete = None;
+                Command::none()
+            }
+            Message::TorrentFileDropped(path) => {
+                let is_torrent = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("torrent"));
+                if is_torrent {
+                    self.add = AddDialogState::default();
+                    self.add.tab = AddTab::Torrent;
+                    self.add.file_path = path.to_string_lossy().into_owned();
+                    self.add_dialog_open = true;
+                    self.toast = Some(format!("Selected: {}", self.add.file_path));
+                } else {
+                    self.toast = Some("Only .torrent files can be dropped".into());
                 }
                 Command::none()
             }
@@ -1047,8 +1101,13 @@ mod tests {
         s.torrents.push(sample());
         s.selected_id = Some(1);
         s.show_detail = true;
-        let _ = s.update(Message::DeleteTorrent(1));
+        // §8.5: deletion goes through the confirmation dialog first.
+        let _ = s.update(Message::RequestDelete(1));
+        assert_eq!(s.pending_delete, Some(1));
+        assert_eq!(s.torrents.len(), 1, "nothing removed before confirmation");
+        let _ = s.update(Message::ConfirmDelete(false));
         assert!(s.torrents.is_empty());
+        assert_eq!(s.pending_delete, None);
         assert_eq!(s.selected_id, None);
         assert!(!s.show_detail);
     }
@@ -1151,15 +1210,56 @@ mod tests {
         // Ctrl+F focuses the search field (state flag + focus operation).
         let _ = s.update(Message::FocusSearch);
         assert!(s.search_focused);
-        // Esc closes the detail panel.
+        // Esc with no modal open clears the selection (master §8.5).
         let _ = s.update(Message::EscapePressed);
         assert!(!s.show_detail);
-        assert_eq!(s.selected_id, Some(1), "Esc keeps the selection");
-        // Del deletes the selection and clears detail state.
+        assert_eq!(s.selected_id, None, "Esc clears the selection");
+        // Del opens the confirmation dialog; Esc cancels it.
         let _ = s.update(Message::SelectTorrent(Some(1)));
         let _ = s.update(Message::DeletePressed);
+        assert_eq!(s.pending_delete, Some(1));
+        assert_eq!(
+            s.torrents.len(),
+            1,
+            "Del must not delete before confirmation"
+        );
+        let _ = s.update(Message::EscapePressed);
+        assert_eq!(
+            s.pending_delete, None,
+            "Esc cancels the delete confirmation"
+        );
+        assert_eq!(s.torrents.len(), 1);
+        // Confirming Remove-Only deletes and clears detail state.
+        let _ = s.update(Message::DeletePressed);
+        let _ = s.update(Message::ConfirmDelete(false));
         assert!(s.torrents.is_empty());
         assert_eq!(s.selected_id, None);
         assert!(!s.show_detail);
+        assert_eq!(s.pending_delete, None);
+    }
+
+    #[test]
+    fn dropped_torrent_file_opens_add_dialog() {
+        let mut s = AppState::default();
+        let _ = s.update(Message::TorrentFileDropped(PathBuf::from(
+            "C:/x/movie.torrent",
+        )));
+        assert!(s.add_dialog_open);
+        assert_eq!(s.add.tab, AddTab::Torrent);
+        assert!(s.add.file_path.ends_with("movie.torrent"));
+        let _ = s.update(Message::TorrentFileDropped(PathBuf::from("notes.txt")));
+        assert_eq!(
+            s.toast.as_deref(),
+            Some("Only .torrent files can be dropped")
+        );
+    }
+
+    #[test]
+    fn open_torrent_file_prepares_torrent_tab() {
+        let mut s = AppState::default();
+        s.add.tab = AddTab::Magnet;
+        let _ = s.update(Message::OpenTorrentFile);
+        assert!(s.add_dialog_open);
+        assert_eq!(s.add.tab, AddTab::Torrent);
     }
 }
