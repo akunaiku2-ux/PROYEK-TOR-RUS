@@ -57,7 +57,7 @@ Kunci teknis yang ditemukan & diperbaiki:
 - ✅ 11 grup UI + M3E Quickstart pattern; 100% parity EN↔ID (252 key) di Android & Windows.
 - ✅ Windows 100% Pure Rust (tanpa `.kt/.js/.html`, Electron/Tauri/WebView2 — dicegah CI lint).
 - ✅ Test §12.1 (10 file, VM + fake gateway) & §12.2 (61 test Windows, 0 unwrap panik).
-- ✅ Gate §13.1/§13.2/§13.4 (dokumentasi `docs/design-checklist.md`).
+- ✅ Gate **BAB 13** — Security & Clean-room self-audit, 11/11 poin (dokumentasi + bukti: `docs/design-checklist.md`).
 - ⏳ §13.3 — konsumsi engine sesungguhnya (M4 penuh) — menunggu `core-ready-v1.0.0`.
 - ✅ UI-HC-01…15 (ringkasan di `AGENTS-UI.md`; UI-HC-13 = TLS init hook pada M4 penuh).
 
@@ -88,19 +88,28 @@ Saat tag `core-ready-v1.0.0` terbit, AGENT-UI menjalankan langkah berikut (semua
 | 1 | Init engine di gateway release | `TorrentEngine.new(CoreConfig(dataDir, tls))` + `start()`; `tls` dari `TlsMode` = **kait TLS init (UI-HC-13)**, dipanggil tepat sebelum request HTTPS pertama |
 | 2 | Lifecycle & health | `shutdown()`, `self_check()`, `engine_version()`, `core_version()` (sudah live) |
 | 3 | Network policy | `notify_network_state`, `network_state`, `is_paused_by_network_policy`, `apply_network_policy`, `get_network_diagnostics` |
-| 4 | Torrents | `add_magnet`, `add_torrent_bytes`, `add_torrent_from_fd` (detachFd), `list/get/pause/resume/remove`, `pause_all/resume_all`, `set_torrent_download_limit`, `set_sequential_mode` |
-| 5 | Player/streams | `open_stream(id, file_index)` → `StreamRecord`, `close_stream(session_id)` |
-| 6 | Settings | `get/set_setting_json`, `export_settings`, `import_settings` |
+| 4 | Torrents | `add_magnet`, `add_torrent_bytes`, `add_torrent_from_fd` (detachFd), `add_torrent(AddTorrentRecord)` (unified), `inspect_magnet/inspect_torrent_bytes/inspect_torrent_path` → `TorrentPreviewRecord`, `list_torrents`, `list_torrents_filtered`, `get_torrent`, `get_torrent_detail` → `TorrentDetailRecord`, `pause/resume/remove_torrent`, `pause_all/resume_all`, `set_torrent_download_limit`, `set_sequential_mode`, `recheck_torrent`, `force_reannounce`, `set_file_priority(FilePriority)`, `set_share_limits`, `set_torrent_speed_limits`, `keep_streamed_file` |
+| 5 | Player/streams | `open_stream(id, file_index)` → `StreamRecord`, `close_stream`, `open_external_stream(id, file_index, ttl_secs)`, `revoke_stream_token` |
+| 6a | HTTP downloads | `probe_http_url`, `enqueue_http_download`, `list_http_downloads`, `pause/resume/cancel_http_download` (pause/resume hanya untuk unduhan segmented ≥2 MiB + server range; resume cek ETag) |
+| 6b | Trackers | `list_trackers`, `add_tracker`, `remove_tracker` (torrent private menolak edit; edit = re-add dengan full list) |
+| 6 | Settings | `get/set_setting_json`, `export_settings`, `import_settings` (parsial all-or-nothing = semantik `update_settings`) |
 | 7 | Proxy (BAB 13) | `add_proxy`, `list_proxies`, `remove_proxy`, `set_active_proxy`, `probe_proxy` |
 | 8 | Playback | `save_playback`, `continue_watching`, `clear_playback` |
 | 9 | RSS | `add/list/enable/remove_rss_feed`, `list_rss_items`, `poll_rss_feed_now` (poll otomatis 60 dtk oleh engine) |
-| 10 | Storage & logs | `storage_status`, `log_line`, `recent_logs`, `clear_logs` (UI tidak bergantung `recent_logs` sampai contract-change issue core) |
+| 10 | Storage & logs | `storage_status`, `get_storage_breakdown`, `evict_stream_cache_now`, `log_line`, `recent_logs`, `clear_logs` (UI tidak bergantung `recent_logs` sampai contract-change issue core) |
+| 10a | Platform | `on_app_foreground(is_foreground)`, `set_stream_cache_quota_bytes(bytes)` |
 | 11 | Events | `set_event_listener(EventListener)` → stream ke UI; setelah `shutdown()` pasang ulang listener |
 | 12 | Matikan preview | hapus pemakaian `PreviewTorrentGateway` dari jalur debug twin production-adjacent; main/release = `UniFFITorrentGateway` saja |
 | 13 | Windows live | sambung `windows/` ke `torrent-core` (path) sesuai surface yang sama; jalankan 61 test + e2e tambahan |
 | 14 | Verifikasi | kedua CI hijau di `main`, marker `signing-status-signed-release`, lalu koordinasi M7 |
 
-Belum diekspor (kontrak mencatat untuk M4+): HTTP downloads, cache cleaner, file priority, share limits, tracker edits, piece map seek bar — fitur UI terkait tetap memakai state lokal sampai core mengekspornya (buka `handoff:ui-to-core` bila perlu).
+Pembaruan 2026-12-25 (kontrak core di PR #16): **HTTP downloads, tracker edits, external stream URLs,
+piece map (`get_piece_map_for_file`), file priority, share limits, speed limits, inspect/preview,
+storage breakdown + evict stream cache, dan `on_app_foreground` SUDAH diekspor.** Belum diekspor:
+cache cleaner `clear_cache_category`, serta field peers/web seeds/speed history pada
+`TorrentDetailRecord` — fitur UI terkait tetap memakai state lokal (buka `handoff:ui-to-core`
+bila perlu). Catatan kontrak: share limits & file priority bersifat per-sesi (belum tersimpan di
+ledger); `subscribe_events` = `set_event_listener` (callback).
 
 ## 6. Hal yang tersisa (koordinasi)
 
