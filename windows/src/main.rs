@@ -1,7 +1,7 @@
 //! Alirin — Windows entry point (100% Pure Rust portable, ADR-0100/0101).
 //!
 //! CLI:
-//!   Alirin --version     → print app + engine versions (headless smoke, used by CI)
+//!   Alirin --version     → print `Alirin v<ver> (pure-rust windows-x64)` (§8.5, CI smoke)
 //!   Alirin --self-check  → verify paths, engine facade and EN/ID i18n parity; exit 0/1
 //!   Alirin               → GUI (single-instance, tray on close)
 
@@ -19,9 +19,8 @@ fn main() -> iced::Result {
 
     if args.iter().any(|a| a == "--version") {
         alirin::print_line(&format!(
-            "Alirin {} (torrent-core {})",
-            alirin::app_version(),
-            engine_version_best_effort()
+            "Alirin v{} (pure-rust windows-x64)",
+            alirin::app_version()
         ));
         return Ok(());
     }
@@ -46,13 +45,6 @@ fn main() -> iced::Result {
     }
 
     alirin::ui::shell::run(Some(rx))
-}
-
-fn engine_version_best_effort() -> String {
-    let dir = std::env::temp_dir().join(format!("alirin-version-{}", std::process::id()));
-    let result = EngineBridge::new(&dir).map(|b| b.version().to_string());
-    let _ = std::fs::remove_dir_all(&dir);
-    result.unwrap_or_else(|_| "unavailable".to_string())
 }
 
 /// Headless self-check used by CI smoke tests and the Support screen parity check.
