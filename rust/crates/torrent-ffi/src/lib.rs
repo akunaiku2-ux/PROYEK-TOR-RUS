@@ -125,6 +125,8 @@ pub struct SelfCheckReport {
     pub sqlite_version: String,
     pub sqlite_ok: bool,
     pub data_dir_writable: bool,
+    pub loopback_ok: bool,
+    pub engine_ready: bool,
     /// True when every check passed.
     pub ok: bool,
 }
@@ -611,6 +613,8 @@ impl TorrentEngine {
                 sqlite_version: report.sqlite_version,
                 sqlite_ok: report.sqlite_ok,
                 data_dir_writable: report.data_dir_writable,
+                loopback_ok: report.loopback_ok,
+                engine_ready: report.engine_ready,
             })
         })
     }
@@ -1021,6 +1025,15 @@ impl TorrentEngine {
         })
     }
 
+    /// Applies a partial settings patch (a JSON object with only the keys to change). All or
+    /// nothing. Returns how many keys were stored.
+    pub fn update_settings(&self, patch: String) -> Result<u32, FfiError> {
+        guard(|| {
+            let count = self.inner.update_settings(&patch)?;
+            Ok(u32::try_from(count).unwrap_or(u32::MAX))
+        })
+    }
+
     pub fn add_proxy(&self, input: ProxyInput) -> Result<String, FfiError> {
         guard(|| {
             Ok(self.inner.add_proxy(torrent_core::ProxyInput {
@@ -1305,9 +1318,11 @@ mod tests {
     fn self_check_reports_sqlite_and_the_directory() {
         let dir = std::env::temp_dir().join(format!("alirin-ffi-check-{}", std::process::id()));
         let engine = TorrentEngine::new(config(&dir.to_string_lossy())).expect("engine");
+        engine.start().expect("start");
         let report = engine.self_check().expect("self check");
         assert!(report.ok);
         assert!(report.sqlite_ok);
+        assert!(report.engine_ready);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

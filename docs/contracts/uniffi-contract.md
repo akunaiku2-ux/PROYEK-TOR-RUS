@@ -40,7 +40,7 @@
     engine has no separate verify or announce call.
   - Streams: `open_stream(id, file_index: u32) -> StreamRecord`, `close_stream(session_id)`.
   - Settings: `get_setting_json(key)`, `set_setting_json(key, value_json)`, `export_settings()`,
-    `import_settings(json) -> u32`.
+    `import_settings(json) -> u32`, `update_settings(patch) -> u32`.
   - Proxies: `add_proxy(ProxyInput) -> String`, `list_proxies()`, `remove_proxy(id)`,
     `set_active_proxy(id?)`, `probe_proxy(id, target_host, target_port)`.
   - Playback: `save_playback(PlaybackRecord)`, `continue_watching(limit)`, `clear_playback(media_key?)`.
@@ -87,11 +87,9 @@ External stream URLs are exported: `open_external_stream(id, file_index, ttl_sec
 
 Not yet exported: cache cleaner `clear_cache_category`, and the peers, web seeds and speed history
 fields of `TorrentDetailRecord`.
-Not exported under the BAB name: `update_settings(patch)` is `import_settings(json)`, which applies a
-partial object and is all or nothing. `subscribe_events` is `set_event_listener`, a callback, because
-the FFI cannot hand out a broadcast receiver.
-Tracker edits wait for an engine call that reads the current tracker list. Share limits and file priority
-are per session. They are not stored in the ledger yet.
+`update_settings(patch)` is exported. `import_settings(json)` shares its check and write path.
+`subscribe_events` is `set_event_listener`, a callback, because the FFI cannot hand out a broadcast
+receiver. Share limits and file priority are per session. They are not stored in the ledger yet.
 
 Deviation from `events-and-errors.md`: `get_redacted_logs` is `recent_logs` and returns `Vec<String>`,
 not `Vec<LogEntry>`. Needs a contract change issue before a consumer depends on it.

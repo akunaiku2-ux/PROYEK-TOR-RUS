@@ -34,7 +34,11 @@ The session and library surface is now live. All calls are additive; no M0 name 
 - Torrents: `add_magnet`, `add_torrent_bytes`, `list_torrents`, `get_torrent`, `pause_torrent`,
   `resume_torrent`, `remove_torrent`, `pause_all`, `resume_all`, `set_torrent_download_limit`,
   `set_sequential_mode`. Ids are 40 lowercase hex digits (the info hash).
-- Settings: `get_setting`, `set_setting`, `list_settings`, `export_settings`, `import_settings`.
+- Settings: `get_setting`, `set_setting`, `list_settings`, `export_settings`, `import_settings`,
+  `update_settings(patch)`. A patch is a JSON object with only the keys to change. Every key is checked
+  first, and the write is all or nothing. Unknown keys are refused.
+- Self check: `self_check` reports the SQLite version (3.54.1 or later), whether the data directory
+  accepts a write, whether a loopback socket binds, and whether the engine is running. `ok()` needs all four.
   Every key and value is checked against its type and range. Import is all or nothing.
   Settings that the engine reads at `start` (`enable_dht`, `listen_port`, `mse_mode`) apply at the
   next start. `listen_port` `0` means no incoming listener.

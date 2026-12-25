@@ -124,12 +124,16 @@ pub struct SelfCheckReport {
     pub sqlite_ok: bool,
     /// The data directory exists (or was created) and accepts a file write.
     pub data_dir_writable: bool,
+    /// A TCP socket can bind on the loopback address (the stream server needs it).
+    pub loopback_ok: bool,
+    /// The engine session is running.
+    pub engine_ready: bool,
 }
 
 impl SelfCheckReport {
     /// True when every check passed.
     pub fn ok(&self) -> bool {
-        self.sqlite_ok && self.data_dir_writable
+        self.sqlite_ok && self.data_dir_writable && self.loopback_ok && self.engine_ready
     }
 }
 
@@ -671,7 +675,7 @@ impl TorrentEngine {
         self.tls
     }
 
-    /// Checks the SQLite library and that the data directory accepts writes.
+    /// Checks SQLite, the data directory, the loopback bind, and that the engine is running.
     /// Returns a report even when a check fails, so the caller can show which one.
     pub fn self_check(&self) -> Result<SelfCheckReport, TorrentCoreError> {
         std::fs::create_dir_all(&self.data_dir).map_err(|_| TorrentCoreError::Storage)?;
@@ -680,6 +684,8 @@ impl TorrentEngine {
             sqlite_version: torrent_db::linked_sqlite_version().to_owned(),
             sqlite_ok: torrent_db::linked_sqlite_ok(),
             data_dir_writable: dir_accepts_writes(&self.data_dir),
+            loopback_ok: std::net::TcpListener::bind("127.0.0.1:0").is_ok(),
+            engine_ready: locked(&self.session)?.is_some(),
         })
     }
 }
@@ -860,8 +866,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn self_check_passes_in_a_writable_directory() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn self_check_passes_in_a_writable_directory() {
         let name = format!("alirin-core-selfcheck-{}", std::process::id());
         let dir = std::env::temp_dir().join(name);
         let engine = TorrentEngine::new(CoreConfig {
@@ -869,9 +875,12 @@ mod tests {
             tls: TlsMode::WebpkiRoots,
         })
         .unwrap();
+        engine.start().await.unwrap();
         let report = engine.self_check().unwrap();
         assert!(report.ok());
         assert!(report.sqlite_ok);
+        assert!(report.loopback_ok);
+        assert!(report.engine_ready);
         assert!(report.engine_version.contains("rqbit 9.1.0 @088b5c98"));
         // The probe file is removed again. The ledger files are not probes.
         let leftovers = std::fs::read_dir(&dir)
@@ -1026,7 +1035,21 @@ mod tests {
             breakdown.stream_cache_quota_bytes,
             status.stream_cache_quota_bytes
         );
-        assert_eq!(breakdown.data_dir_free_bytes, status.data_dir_free_bytes);
+        // Free space moves while other tests write to disk, so only check that it is reported.
+        assert!(breakdown.data_dir_free_bytes > 0);
+        assert!(status.data_dir_free_bytes > 0);
+        drop(dir);
+    }
+
+    #[test]
+    fn update_settings_applies_only_the_patch_keys() {
+        let (engine, dir) = engine_in_temp("update-settings");
+        let stored = engine.update_settings(r#"{"privacy_mask_peer_ips_in_logs": false}"#).unwrap();
+        assert_eq!(stored, 1);
+        let value = engine.get_setting("privacy_mask_peer_ips_in_logs").unwrap();
+        assert_eq!(value, serde_json::json!(false));
+        assert!(engine.update_settings(r#"{"no_such_key": 1}"#).is_err());
+        assert!(engine.update_settings("[1]").is_err());
         drop(dir);
     }
 

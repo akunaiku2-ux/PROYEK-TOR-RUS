@@ -185,17 +185,26 @@ impl TorrentEngine {
     /// Restores settings from a JSON object made by [`Self::export_settings`]. Every entry is
     /// checked first, and the write is all or nothing. Returns how many keys were stored.
     pub fn import_settings(&self, json: &str) -> Result<usize, TorrentCoreError> {
+        self.store_settings_object(json, "settings file")
+    }
+
+    /// Applies a partial patch: a JSON object with only the keys to change (BAB 13.3). Every
+    /// key is checked like [`Self::set_setting`], and the write is all or nothing. Returns how
+    /// many keys were stored. Unknown keys are refused.
+    pub fn update_settings(&self, patch: &str) -> Result<usize, TorrentCoreError> {
+        self.store_settings_object(patch, "settings patch")
+    }
+
+    /// Checks every key of a JSON object, then stores them together. `what` names the input in
+    /// the error messages.
+    fn store_settings_object(&self, json: &str, what: &str) -> Result<usize, TorrentCoreError> {
         if json.len() > MAX_SETTINGS_JSON_BYTES {
-            return Err(TorrentCoreError::InvalidInput(
-                "settings file too large".to_owned(),
-            ));
+            return Err(TorrentCoreError::InvalidInput(format!("{what} too large")));
         }
         let value: Value = serde_json::from_str(json)
-            .map_err(|_| TorrentCoreError::InvalidInput("settings are not JSON".to_owned()))?;
+            .map_err(|_| TorrentCoreError::InvalidInput(format!("{what} is not JSON")))?;
         let Value::Object(map) = value else {
-            return Err(TorrentCoreError::InvalidInput(
-                "settings must be a JSON object".to_owned(),
-            ));
+            return Err(TorrentCoreError::InvalidInput(format!("{what} must be a JSON object")));
         };
         let mut entries = Vec::with_capacity(map.len());
         for (key, value) in &map {

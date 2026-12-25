@@ -256,6 +256,12 @@ impl Engine {
             AddSource::Magnet(uri) => AddTorrent::from_url(uri.clone()),
             AddSource::Bytes(bytes) => AddTorrent::from_bytes(bytes.clone()),
         };
+        let source_kind = match &source {
+            AddSource::Magnet(_) => "magnet",
+            AddSource::Bytes(_) => "torrent_file",
+        };
+        let paused = opts.paused;
+        let save_dir = opts.output_folder.clone().unwrap_or_default();
         // Network work happens here, outside every lock.
         let resp = self
             .session
@@ -291,8 +297,59 @@ impl Engine {
             .lock()
             .map_err(|_| poisoned())?
             .insert(hash.clone(), source);
+        self.record_in_ledger(&hash, source_kind, paused, save_dir)?;
         self.arm_webseed_fallback(&hash, seeds);
         Ok(hash)
+    }
+
+    /// Insert the torrent's ledger row once, when a ledger is attached. Stream entries refer to
+    /// this row (BAB 10.4), so it must exist before the first stream opens. Metadata that is not
+    /// known yet is stored as zero, and the name is the info hash until the metadata resolves.
+    fn record_in_ledger(
+        &self,
+        hash: &str,
+        source_kind: &str,
+        paused: bool,
+        save_dir: String,
+    ) -> Result<()> {
+        let Some(db) = self.book.ledger() else {
+            return Ok(());
+        };
+        let ledger_err = |e: torrent_db::DbError| EngineError::Engine(e.to_string());
+        if repo::get_torrent_by_hash(&db, hash).map_err(ledger_err)?.is_some() {
+            return Ok(());
+        }
+        let total = i64::try_from(self.progress(hash)?.total_bytes)
+            .map_err(|e| EngineError::Engine(e.to_string()))?;
+        let stream_only = self.book.is_stream_only(hash);
+        let state = if paused {
+            "paused"
+        } else if stream_only {
+            "streaming"
+        } else {
+            "initializing"
+        };
+        let added_at_ms =
+            i64::try_from(now_ms()).map_err(|e| EngineError::Engine(e.to_string()))?;
+        let run_mode = if stream_only { "stream_only" } else { "download" };
+        repo::insert_torrent(
+            &db,
+            &repo::NewTorrent {
+                id: format!("tor-{hash}"),
+                info_hash_hex: hash.to_owned(),
+                name: hash.to_owned(),
+                source_kind: source_kind.to_owned(),
+                save_dir,
+                run_mode: run_mode.to_owned(),
+                state: state.to_owned(),
+                total_bytes: total,
+                selected_bytes: total,
+                piece_count: 0,
+                piece_length_bytes: 0,
+                added_at_ms,
+            },
+        )
+        .map_err(ledger_err)
     }
 
     /// Info hashes of every torrent the session holds, in no particular order.
@@ -707,9 +764,13 @@ impl Engine {
             output_folder: Some(folder.to_string_lossy().into_owned()),
             ..Default::default()
         };
-        let hash = self.add(AddSource::Bytes(bytes), opts, Vec::new()).await?;
+        // Marked before the add, so the ledger row is written as stream-only.
         self.book.mark_stream_only(&hash);
-        Ok(hash)
+        let added = self.add(AddSource::Bytes(bytes), opts, Vec::new()).await;
+        if added.is_err() {
+            self.book.unmark_stream_only(&hash);
+        }
+        added
     }
 
     /// Load the cache index from the ledger after a restart (BAB 10.4). Entries whose file still
