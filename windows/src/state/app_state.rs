@@ -781,8 +781,7 @@ impl AppState {
                 if self.window_hidden {
                     iced::window::latest().map(Message::WindowFound)
                 } else {
-                    iced::window::latest()
-                        .map(|o| o.map_or(Message::NoOp, Message::CloseRequested))
+                    iced::window::latest().map(|o| o.map_or(Message::NoOp, Message::CloseRequested))
                 }
             }
             Message::TrayOpen => iced::window::latest().map(Message::WindowFound),
@@ -791,8 +790,8 @@ impl AppState {
                 Some(id) => {
                     self.window_hidden = false;
                     Command::batch(vec![
-                    iced::window::set_mode(id, iced::window::Mode::Windowed),
-                    iced::window::gain_focus(id),
+                        iced::window::set_mode(id, iced::window::Mode::Windowed),
+                        iced::window::gain_focus(id),
                     ])
                 }
                 None => {
