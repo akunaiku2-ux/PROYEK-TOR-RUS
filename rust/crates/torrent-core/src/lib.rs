@@ -1142,6 +1142,86 @@ mod tests {
         drop(dir);
     }
 
+    /// A minimal single-file `.torrent` with one zeroed piece. The parser checks the structure
+    /// only, so the piece hash does not need to match any data.
+    fn sample_torrent(name: &str) -> Vec<u8> {
+        let mut info = format!("d6:lengthi16384e4:name{}:{}", name.len(), name).into_bytes();
+        info.extend_from_slice(b"12:piece lengthi16384e6:pieces20:");
+        info.extend_from_slice(&[0u8; 20]);
+        info.push(b'e');
+        let mut out = b"d4:info".to_vec();
+        out.extend_from_slice(&info);
+        out.push(b'e');
+        out
+    }
+
+    /// Stream-only ledger persistence across a restart (BAB 10.4): the torrent row and the cache
+    /// entry survive, the cache bytes are recounted from the ledger, a folder that an entry refers
+    /// to is kept, and an unreferenced folder is removed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stream_only_ledger_survives_a_restart() {
+        let (engine, dir) = engine_in_temp("stream-ledger");
+        let _ = std::fs::remove_dir_all(&dir);
+        engine.start().await.unwrap();
+        let hash = engine
+            .add_stream_only_torrent(sample_torrent("ledger-restart"))
+            .await
+            .unwrap();
+        let row = torrent_db::repo::get_torrent_by_hash(&engine.db, &hash)
+            .unwrap()
+            .expect("the add writes a ledger row");
+        assert_eq!(row.run_mode, "stream_only");
+
+        // A cache entry with a real file, as a finished stream would leave it.
+        let cache = dir.join("stream_cache");
+        let folder = cache.join("stream_tmp").join(&hash);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("episode.mkv");
+        std::fs::write(&file, vec![0u8; 16384]).unwrap();
+        torrent_db::repo::upsert_stream_entry(
+            &engine.db,
+            &torrent_db::repo::StreamEntryRow {
+                id: "se-restart".to_owned(),
+                torrent_id: row.id.clone(),
+                file_index: 0,
+                local_path: file.to_string_lossy().into_owned(),
+                allocated_bytes: 16384,
+                keep_pinned: false,
+                active_handles: 0,
+                last_accessed_at_ms: 0,
+                created_at_ms: 0,
+            },
+        )
+        .unwrap();
+        let orphan = cache
+            .join("stream_tmp")
+            .join("0000000000000000000000000000000000000000");
+        std::fs::create_dir_all(&orphan).unwrap();
+        engine.shutdown().await.unwrap();
+        drop(engine);
+
+        // Second session on the same data directory.
+        let engine = TorrentEngine::new(CoreConfig {
+            data_dir: dir.clone(),
+            tls: TlsMode::WebpkiRoots,
+        })
+        .unwrap();
+        engine.start().await.unwrap();
+        let again = torrent_db::repo::get_torrent_by_hash(&engine.db, &hash)
+            .unwrap()
+            .expect("the ledger row survives the restart");
+        assert_eq!(again.run_mode, "stream_only");
+        let entries = torrent_db::repo::list_stream_entries(&engine.db).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].allocated_bytes, 16384);
+        let storage = engine.get_storage_breakdown().unwrap();
+        assert_eq!(storage.stream_cache_used_bytes, 16384);
+        assert!(folder.is_dir(), "a folder that an entry refers to is kept");
+        assert!(!orphan.exists(), "an unreferenced folder is removed");
+        engine.shutdown().await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn ticker_sends_snapshots_to_a_subscriber() {
         let (engine, dir) = engine_in_temp("ticker");

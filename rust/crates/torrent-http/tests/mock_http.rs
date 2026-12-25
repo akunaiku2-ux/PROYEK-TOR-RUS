@@ -2,11 +2,12 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use torrent_http::download::{Outcome, PauseFlag, Resume, download_resumable};
 use torrent_http::{HttpError, Options, download, probe};
 use url::Url;
 
@@ -199,6 +200,60 @@ async fn segmented_download_is_byte_exact_and_verified() {
         !dir.join("image.bin.part").exists(),
         "part file must be renamed"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn paused_download_resumes_to_the_same_bytes() {
+    let body = payload(3 * 1024 * 1024 + 17);
+    let expected = hex(&Sha256::digest(&body));
+    let port = start(mock(body.clone(), None, 0)).await;
+    let dir = scratch("pause-resume");
+    let url = format!("http://127.0.0.1:{port}/data/resume.bin");
+    let opts = Options {
+        connections: 4,
+        expected_sha256: Some(expected),
+        ..Default::default()
+    };
+
+    // Pause before the first chunk: the workers stop at once and nothing is fetched yet.
+    let pause: PauseFlag = Arc::new(AtomicBool::new(true));
+    let first = download_resumable(&url, &dir, &opts, None, &pause)
+        .await
+        .expect("first call");
+    let (probe, segments) = match first {
+        Outcome::Paused {
+            probe, segments, ..
+        } => (probe, segments),
+        Outcome::Finished(_) => panic!("a paused download must not finish"),
+    };
+    assert!(!segments.is_empty(), "the paused table keeps its slots");
+    assert!(dir.join("resume.bin.part").exists(), "partial file is kept");
+
+    // A changed ETag refuses the resume, so the partial file is never mixed with another version.
+    let stale = Resume {
+        total: body.len() as u64,
+        etag: Some("\"v0\"".to_owned()),
+        segments: segments.clone(),
+    };
+    let run = Arc::new(AtomicBool::new(false));
+    let refused = download_resumable(&url, &dir, &opts, Some(&stale), &run).await;
+    assert!(matches!(refused, Err(HttpError::SourceChanged)));
+
+    // The matching state continues and finishes with the exact bytes.
+    let resume = Resume {
+        total: probe.total.expect("size known"),
+        etag: probe.etag.clone(),
+        segments,
+    };
+    let done = download_resumable(&url, &dir, &opts, Some(&resume), &run)
+        .await
+        .expect("resume");
+    let path = match done {
+        Outcome::Finished(path) => path,
+        Outcome::Paused { .. } => panic!("nothing paused the resumed download"),
+    };
+    assert_eq!(std::fs::read(&path).expect("read result"), body, "bytes differ");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

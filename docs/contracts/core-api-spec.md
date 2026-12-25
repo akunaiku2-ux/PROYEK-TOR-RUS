@@ -112,7 +112,7 @@ listed with the one in this release. Behaviour follows the BAB description, exce
 | `upsert_rss_feed(input)` / `delete_rss_feed(id)` | `add_rss_feed(input)` / `remove_rss_feed(id)` |
 | `list_rss_feeds`, `list_rss_items`, `poll_rss_feed_now` | same names |
 | `upsert_playback_progress` / `list_continue_watching` / `clear_playback_history` | `save_playback` / `continue_watching` / `clear_playback` |
-| `get_redacted_logs(limit)` / `clear_logs()` | `recent_logs()` (returns `Vec<String>`) / `clear_logs()` |
+| `get_redacted_logs(limit)` / `clear_logs()` | `recent_logs(limit)` (returns `Vec<String>`) / `clear_logs()` |
 | `subscribe_events()` | `subscribe()` in Rust; `set_event_listener` in the FFI |
 | `add_tracker`, `remove_tracker`, `revoke_stream_token` | same names |
 | `get_storage_breakdown`, `evict_stream_cache_now`, `clear_cache_category` | same names |
