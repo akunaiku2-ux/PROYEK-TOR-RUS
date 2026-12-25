@@ -157,7 +157,7 @@ impl App {
         });
 
         // §8.5 drag-and-drop: a dropped .torrent opens the Add dialog.
-        let drops = iced::window::events().filter_map(|event| match event {
+        let drops = iced::window::events().filter_map(|(_, event)| match event {
             iced::window::Event::FileDropped(path) => Some(Message::TorrentFileDropped(path)),
             _ => None,
         });
