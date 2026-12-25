@@ -182,9 +182,7 @@ pub enum AppEvent {
     SettingChanged { key: String },
     ProxyChanged,
     RssChanged,
-    TorrentsTick {
-        torrents: Vec<TorrentSummary>,
-    },
+    TorrentsTick { torrents: Vec<TorrentSummary> },
 }
 
 /// Caches the app can clear (BAB 13.3).
