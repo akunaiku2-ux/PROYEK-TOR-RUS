@@ -1244,6 +1244,41 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Tracker add and remove on a live torrent (BAB 7, 13.3). The list is kept in the session.
+    /// A duplicate add is not an error, and a second remove reports `NotFound`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn tracker_edits_add_and_remove_on_a_live_torrent() {
+        let dir = std::env::temp_dir().join(format!("alirin-tracker-edit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine = TorrentEngine::new(CoreConfig {
+            data_dir: dir.clone(),
+            tls: TlsMode::WebpkiRoots,
+        })
+        .unwrap();
+        engine.start().await.unwrap();
+        let id = engine
+            .add_torrent_bytes(sample_torrent("tracker-edit"))
+            .await
+            .unwrap();
+        assert!(engine.list_trackers(&id).unwrap().is_empty());
+
+        let url = "udp://tracker.example.test:6969/announce";
+        engine.add_tracker(&id, url).await.unwrap();
+        assert_eq!(engine.list_trackers(&id).unwrap(), vec![url.to_owned()]);
+        // A tracker already in the list is not an error and is not listed twice.
+        engine.add_tracker(&id, url).await.unwrap();
+        assert_eq!(engine.list_trackers(&id).unwrap(), vec![url.to_owned()]);
+
+        engine.remove_tracker(&id, url).await.unwrap();
+        assert!(engine.list_trackers(&id).unwrap().is_empty());
+        assert_eq!(
+            engine.remove_tracker(&id, url).await,
+            Err(TorrentCoreError::NotFound)
+        );
+        engine.shutdown().await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn ticker_sends_snapshots_to_a_subscriber() {
         let (engine, dir) = engine_in_temp("ticker");
