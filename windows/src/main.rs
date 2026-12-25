@@ -83,7 +83,19 @@ fn self_check() -> i32 {
         }
     }
 
-    // 3. EN/ID i18n parity: every key must resolve to non-empty text in both languages.
+    // 3. Loopback bind (the streaming server binds 127.0.0.1 only; §8.5 self-check).
+    match std::net::TcpListener::bind("127.0.0.1:0") {
+        Ok(listener) => {
+            let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+            alirin::print_line(&format!("[ok] loopback bind: 127.0.0.1:{port}"));
+        }
+        Err(e) => {
+            alirin::print_line(&format!("[fail] loopback bind: {e}"));
+            failures += 1;
+        }
+    }
+
+    // 4. EN/ID i18n parity: every key must resolve to non-empty text in both languages.
     let mut missing = 0u32;
     for &key in all_keys() {
         if t(Lang::En, key).is_empty() || t(Lang::Id, key).is_empty() {
@@ -102,7 +114,7 @@ fn self_check() -> i32 {
         failures += 1;
     }
 
-    // 4. Brand constants.
+    // 5. Brand constants.
     if alirin::APP_NAME == "Alirin" && alirin::APP_ID == "id.alirin.torrent" {
         alirin::print_line(&format!(
             "[ok] brand: {} ({})",
