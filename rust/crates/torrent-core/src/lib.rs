@@ -1037,7 +1037,10 @@ mod tests {
         );
         // Free space moves while other tests write to disk, so only check that both calls
         // report it the same way (it is `None` where the platform cannot tell).
-        assert_eq!(breakdown.data_dir_free_bytes.is_some(), status.data_dir_free_bytes.is_some());
+        assert_eq!(
+            breakdown.data_dir_free_bytes.is_some(),
+            status.data_dir_free_bytes.is_some()
+        );
         drop(dir);
     }
 

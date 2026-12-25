@@ -316,7 +316,10 @@ impl Engine {
             return Ok(());
         };
         let ledger_err = |e: torrent_db::DbError| EngineError::Engine(e.to_string());
-        if repo::get_torrent_by_hash(&db, hash).map_err(ledger_err)?.is_some() {
+        if repo::get_torrent_by_hash(&db, hash)
+            .map_err(ledger_err)?
+            .is_some()
+        {
             return Ok(());
         }
         let total = i64::try_from(self.progress(hash)?.total_bytes)
@@ -331,7 +334,11 @@ impl Engine {
         };
         let added_at_ms =
             i64::try_from(now_ms()).map_err(|e| EngineError::Engine(e.to_string()))?;
-        let run_mode = if stream_only { "stream_only" } else { "download" };
+        let run_mode = if stream_only {
+            "stream_only"
+        } else {
+            "download"
+        };
         repo::insert_torrent(
             &db,
             &repo::NewTorrent {

@@ -204,7 +204,9 @@ impl TorrentEngine {
         let value: Value = serde_json::from_str(json)
             .map_err(|_| TorrentCoreError::InvalidInput(format!("{what} is not JSON")))?;
         let Value::Object(map) = value else {
-            return Err(TorrentCoreError::InvalidInput(format!("{what} must be a JSON object")));
+            return Err(TorrentCoreError::InvalidInput(format!(
+                "{what} must be a JSON object"
+            )));
         };
         let mut entries = Vec::with_capacity(map.len());
         for (key, value) in &map {
