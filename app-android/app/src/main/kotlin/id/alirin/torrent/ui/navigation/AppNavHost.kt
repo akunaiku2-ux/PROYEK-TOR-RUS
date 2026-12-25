@@ -1,5 +1,6 @@
 package id.alirin.torrent.ui.navigation
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -35,6 +36,7 @@ import id.alirin.torrent.ui.screens.rss.RssScreen
 import id.alirin.torrent.ui.screens.settings.SettingsScreen
 import id.alirin.torrent.ui.screens.storage.StorageCleanerScreen
 
+@Immutable
 private data class BarItem(val route: String, val icon: ImageVector, val labelRes: Int)
 
 private val barItems = listOf(

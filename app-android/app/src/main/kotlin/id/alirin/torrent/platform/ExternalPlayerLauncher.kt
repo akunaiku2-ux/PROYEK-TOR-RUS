@@ -32,6 +32,13 @@ object ExternalPlayerLauncher {
         return "$base${sep}external=1&ttl=$ttlSec"
     }
 
+    /** Pure fallback order: VLC → MPV → MX → system chooser (§12). */
+    fun fallbackOrder(): List<String> = listOf(VLC_PACKAGE, MPV_PACKAGE, MX_PACKAGE, "chooser")
+
+    /** Resolves the first installed candidate, falling back to the system chooser. */
+    fun resolveFallback(installed: Set<String>): String =
+        fallbackOrder().firstOrNull { it == "chooser" || it in installed } ?: "chooser"
+
     fun installedPlayers(context: Context): List<String> {
         fun installed(pkg: String): Boolean = runCatching {
             context.packageManager.getPackageInfo(pkg, 0)

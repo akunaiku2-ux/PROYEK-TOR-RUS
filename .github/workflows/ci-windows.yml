@@ -109,7 +109,7 @@ jobs:
 
           # §9.2: assert the final zip contains every required entry.
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $entries = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip)).Entries | ForEach-Object { $_.FullName }
+          $entries = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path).Entries | ForEach-Object { $_.FullName }
           $required = @("portable.mode", "README-PORTABLE.txt", "NOTICE-UI.md", "NOTICE-CORE.md")
           foreach ($r in $required) {
             if (-not ($entries | Where-Object { $_ -like "*/$r" -or $_ -eq $r })) { throw "zip missing required entry: $r" }

@@ -1,5 +1,6 @@
 package id.alirin.torrent.ui.screens.home
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.alirin.torrent.core.TorrentGateway
@@ -12,6 +13,7 @@ import kotlinx.coroutines.launch
 
 enum class HomeFilter { ALL, DOWNLOADING, STREAMING, SEEDING, PAUSED, HTTP }
 
+@Immutable
 data class HomeUiState(
     val filter: HomeFilter = HomeFilter.ALL,
     val search: String = "",

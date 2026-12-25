@@ -30,4 +30,26 @@ class ExternalPlayerLauncherTest {
             ExternalPlayerLauncher.externalUrl("http://127.0.0.1:6881/s?token=abc"),
         )
     }
+
+    @Test
+    fun fallback_order_prefers_vlc_then_mpv_then_chooser() {
+        assertEquals(
+            listOf(
+                ExternalPlayerLauncher.VLC_PACKAGE,
+                ExternalPlayerLauncher.MPV_PACKAGE,
+                ExternalPlayerLauncher.MX_PACKAGE,
+                "chooser",
+            ),
+            ExternalPlayerLauncher.fallbackOrder(),
+        )
+        assertEquals(
+            ExternalPlayerLauncher.VLC_PACKAGE,
+            ExternalPlayerLauncher.resolveFallback(setOf(ExternalPlayerLauncher.VLC_PACKAGE, ExternalPlayerLauncher.MPV_PACKAGE)),
+        )
+        assertEquals(
+            ExternalPlayerLauncher.MPV_PACKAGE,
+            ExternalPlayerLauncher.resolveFallback(setOf(ExternalPlayerLauncher.MPV_PACKAGE)),
+        )
+        assertEquals("chooser", ExternalPlayerLauncher.resolveFallback(emptySet()))
+    }
 }
