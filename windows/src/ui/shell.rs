@@ -18,6 +18,7 @@ use crate::ui;
 pub struct App {
     pub state: AppState,
     tray_rx: Option<Receiver<Message>>,
+    ipc_rx: Option<Receiver<Message>>,
     tray_tooltip: String,
 }
 
@@ -59,28 +60,15 @@ pub fn shortcut_message(key: &Key, modifiers: iced::keyboard::Modifiers) -> Opti
 }
 
 impl App {
-    fn init(tray_rx: Option<Receiver<Message>>) -> (Self, Command<Message>) {
+    fn init(
+        tray_rx: Option<Receiver<Message>>,
+        ipc_tx: Option<std::sync::mpsc::Sender<Message>>,
+        ipc_rx: Option<Receiver<Message>>,
+    ) -> (Self, Command<Message>) {
         let mut state = AppState::default();
 
         // Portable-mode path resolution (UI spec §8.3).
-        let exe_dir = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-            .unwrap_or_default();
-        let base = directories::BaseDirs::new();
-        let roaming = base
-            .as_ref()
-            .map(|b| b.config_dir().to_path_buf())
-            .unwrap_or_else(std::env::temp_dir);
-        let cache = base
-            .as_ref()
-            .map(|b| b.cache_dir().to_path_buf())
-            .unwrap_or_else(std::env::temp_dir);
-        let downloads = directories::UserDirs::new()
-            .and_then(|u| u.download_dir().map(|d| d.to_path_buf()))
-            .unwrap_or_else(std::env::temp_dir);
-        let paths =
-            portable::resolve_app_paths(&exe_dir, &roaming, &cache, &downloads, crate::APP_NAME);
+        let paths = portable::resolve_current(crate::APP_NAME);
         if let Err(e) = portable::ensure_dirs(&paths) {
             crate::eprint_line(&format!("alirin: failed to create app dirs: {e}"));
         }
@@ -88,6 +76,11 @@ impl App {
         state.status.free_space =
             platform::disk::free_space(&paths.default_downloads_dir).unwrap_or(0);
         state.paths = Some(paths.clone());
+
+        // §8.5 single-instance IPC: second launches forward magnet/.torrent args here.
+        if let Some(tx) = ipc_tx {
+            platform::single_instance::spawn_listener(&paths.root_dir, tx);
+        }
 
         // Engine facade (real config validation; live session arrives with core-ready at M4).
         match EngineBridge::new(&paths.db_dir) {
@@ -112,6 +105,7 @@ impl App {
             App {
                 state,
                 tray_rx,
+                ipc_rx,
                 tray_tooltip: String::new(),
             },
             Command::none(),
@@ -121,6 +115,11 @@ impl App {
     fn update(&mut self, message: Message) -> Command<Message> {
         let mut tasks = Vec::new();
         if let Some(rx) = &self.tray_rx {
+            while let Ok(m) = rx.try_recv() {
+                tasks.push(self.state.update(m));
+            }
+        }
+        if let Some(rx) = &self.ipc_rx {
             while let Ok(m) = rx.try_recv() {
                 tasks.push(self.state.update(m));
             }
@@ -499,11 +498,23 @@ fn delete_confirm_layer<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Me
 // Entry point used by `main.rs`
 // ---------------------------------------------------------------------------
 
-pub fn run(tray_rx: Option<Receiver<Message>>) -> iced::Result {
-    // `BootFn` must be `Fn`, so the receiver is handed over exactly once via interior mutability.
+pub fn run(
+    tray_rx: Option<Receiver<Message>>,
+    ipc_tx: Option<std::sync::mpsc::Sender<Message>>,
+    ipc_rx: Option<Receiver<Message>>,
+) -> iced::Result {
+    // `BootFn` must be `Fn`, so the channels are handed over exactly once via interior mutability.
     let tray_rx = std::sync::Mutex::new(tray_rx);
+    let ipc_tx = std::sync::Mutex::new(ipc_tx);
+    let ipc_rx = std::sync::Mutex::new(ipc_rx);
     iced::application(
-        move || App::init(tray_rx.lock().expect("tray mutex").take()),
+        move || {
+            App::init(
+                tray_rx.lock().expect("tray mutex").take(),
+                ipc_tx.lock().expect("ipc tx mutex").take(),
+                ipc_rx.lock().expect("ipc rx mutex").take(),
+            )
+        },
         App::update,
         App::view,
     )

@@ -51,6 +51,28 @@ pub fn resolve_app_paths(
     }
 }
 
+/// Resolve paths for the currently running executable (shared by the shell,
+/// the second-instance forwarder in `main`, and `--self-check`).
+pub fn resolve_current(app_name: &str) -> AppPaths {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_default();
+    let base = directories::BaseDirs::new();
+    let roaming = base
+        .as_ref()
+        .map(|b| b.config_dir().to_path_buf())
+        .unwrap_or_else(std::env::temp_dir);
+    let cache = base
+        .as_ref()
+        .map(|b| b.cache_dir().to_path_buf())
+        .unwrap_or_else(std::env::temp_dir);
+    let downloads = directories::UserDirs::new()
+        .and_then(|u| u.download_dir().map(|d| d.to_path_buf()))
+        .unwrap_or_else(std::env::temp_dir);
+    resolve_app_paths(&exe_dir, &roaming, &cache, &downloads, app_name)
+}
+
 /// Create all directories declared in `paths`.
 pub fn ensure_dirs(paths: &AppPaths) -> std::io::Result<()> {
     for dir in [
