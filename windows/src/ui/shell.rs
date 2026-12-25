@@ -32,9 +32,7 @@ pub fn shortcut_message(key: &Key, modifiers: iced::keyboard::Modifiers) -> Opti
             Key::Character(c) if c.as_str().eq_ignore_ascii_case("o") => {
                 Some(Message::OpenTorrentFile)
             }
-            Key::Character(c) if c.as_str().eq_ignore_ascii_case("f") => {
-                Some(Message::FocusSearch)
-            }
+            Key::Character(c) if c.as_str().eq_ignore_ascii_case("f") => Some(Message::FocusSearch),
             Key::Character(c) if c.as_str().eq_ignore_ascii_case("i") => {
                 Some(Message::ToggleDetail)
             }
@@ -437,9 +435,13 @@ fn delete_confirm_layer<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Me
                 )
                 .on_press(Message::ConfirmDelete(true))
                 .padding(ui::pad_inset(8.0, 14.0)),
-                button(text(t(state.lang, TextKey::Cancel)).size(13).color(pal.on_surface))
-                    .on_press(Message::CancelDelete)
-                    .padding(ui::pad_inset(8.0, 14.0)),
+                button(
+                    text(t(state.lang, TextKey::Cancel))
+                        .size(13)
+                        .color(pal.on_surface)
+                )
+                .on_press(Message::CancelDelete)
+                .padding(ui::pad_inset(8.0, 14.0)),
             ]
             .spacing(8)
             .align_y(Center),

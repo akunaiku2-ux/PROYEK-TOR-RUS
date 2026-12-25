@@ -1218,9 +1218,16 @@ mod tests {
         let _ = s.update(Message::SelectTorrent(Some(1)));
         let _ = s.update(Message::DeletePressed);
         assert_eq!(s.pending_delete, Some(1));
-        assert_eq!(s.torrents.len(), 1, "Del must not delete before confirmation");
+        assert_eq!(
+            s.torrents.len(),
+            1,
+            "Del must not delete before confirmation"
+        );
         let _ = s.update(Message::EscapePressed);
-        assert_eq!(s.pending_delete, None, "Esc cancels the delete confirmation");
+        assert_eq!(
+            s.pending_delete, None,
+            "Esc cancels the delete confirmation"
+        );
         assert_eq!(s.torrents.len(), 1);
         // Confirming Remove-Only deletes and clears detail state.
         let _ = s.update(Message::DeletePressed);
@@ -1234,12 +1241,17 @@ mod tests {
     #[test]
     fn dropped_torrent_file_opens_add_dialog() {
         let mut s = AppState::default();
-        let _ = s.update(Message::TorrentFileDropped(PathBuf::from("C:/x/movie.torrent")));
+        let _ = s.update(Message::TorrentFileDropped(PathBuf::from(
+            "C:/x/movie.torrent",
+        )));
         assert!(s.add_dialog_open);
         assert_eq!(s.add.tab, AddTab::Torrent);
         assert!(s.add.file_path.ends_with("movie.torrent"));
         let _ = s.update(Message::TorrentFileDropped(PathBuf::from("notes.txt")));
-        assert_eq!(s.toast.as_deref(), Some("Only .torrent files can be dropped"));
+        assert_eq!(
+            s.toast.as_deref(),
+            Some("Only .torrent files can be dropped")
+        );
     }
 
     #[test]
