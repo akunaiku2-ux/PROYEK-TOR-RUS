@@ -552,7 +552,7 @@ impl Engine {
     }
 
     /// Remove a torrent from the session. Refuses when metadata is unresolved (see
-        /// [`EngineError::NotResolved`]). Files are kept when `delete_files` is false.
+    /// [`EngineError::NotResolved`]). Files are kept when `delete_files` is false.
     pub async fn remove(&self, hash: &str, delete_files: bool) -> Result<()> {
         let h = self.handle(hash)?;
         // Guard for the fork's `expect("TODO")` on unresolved metadata inside `Session::delete`.

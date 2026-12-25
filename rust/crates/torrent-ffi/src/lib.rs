@@ -1162,7 +1162,11 @@ impl TorrentEngine {
     }
 
     pub fn remove_tracker(&self, id: String, url: String) -> Result<(), FfiError> {
-        guard(|| Ok(self.runtime.block_on(self.inner.remove_tracker(&id, &url))?))
+        guard(|| {
+            Ok(self
+                .runtime
+                .block_on(self.inner.remove_tracker(&id, &url))?)
+        })
     }
 
     pub fn storage_status(&self) -> Result<StorageRecord, FfiError> {

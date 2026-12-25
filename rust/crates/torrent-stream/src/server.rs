@@ -182,15 +182,7 @@ impl StreamServer {
         self.lock().revoke(token)
     }
 
-    /// The token of a grant URL (`http://host:port/<token>/<name>`): the first path segment.
-pub fn token_from_url(url: &str) -> Option<&str> {
-    let rest = url.strip_prefix("http://")?;
-    let path = rest.split_once('/')?.1;
-    let token = path.split('/').next()?;
-    (!token.is_empty()).then_some(token)
-}
-
-/// Subtitle files next to the video at `video_path`, in the order their endpoint indexes use
+    /// Subtitle files next to the video at `video_path`, in the order their endpoint indexes use
     /// (`/<token>/sub/<index>/<name>`). Subtitles in subfolders are included.
     pub fn subtitles_for(&self, video_path: &Path) -> Vec<SubtitleFile> {
         subtitle_list(video_path)
@@ -679,6 +671,14 @@ async fn read_piece_file(file: &PieceFile) -> io::Result<Vec<u8>> {
         out.extend_from_slice(&chunk);
     }
     Ok(out)
+}
+
+/// The token of a grant URL (`http://host:port/<token>/<name>`): the first path segment.
+pub fn token_from_url(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("http://")?;
+    let path = rest.split_once('/')?.1;
+    let token = path.split('/').next()?;
+    (!token.is_empty()).then_some(token)
 }
 
 #[cfg(test)]

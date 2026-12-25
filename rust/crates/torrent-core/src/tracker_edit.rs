@@ -33,7 +33,9 @@ impl TorrentEngine {
             return Err(invalid("too many trackers"));
         }
         if session.is_private(&hash).map_err(|e| engine_err(&e))? {
-            return Err(invalid("private torrent accepts only its metainfo trackers"));
+            return Err(invalid(
+                "private torrent accepts only its metainfo trackers",
+            ));
         }
         let mut next = current;
         next.push(url.to_owned());
