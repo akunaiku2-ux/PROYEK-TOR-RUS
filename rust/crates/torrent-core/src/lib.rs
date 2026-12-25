@@ -13,6 +13,7 @@ use tokio::sync::broadcast;
 use torrent_db::Db;
 use torrent_diag::{DEFAULT_LOG_CAPACITY, RingLogger, RollingLog};
 use torrent_engine::adapter::{Engine, EngineConfig, EngineError};
+use torrent_engine::stream_book::StreamCacheConfig;
 
 mod control;
 mod events;
@@ -115,6 +116,17 @@ pub struct CoreConfig {
     pub tls: TlsMode,
 }
 
+/// Grace period before a stream-only file is deleted after its last close (BAB 10.4). The
+/// engine clamps it to 30..=60 seconds.
+const STREAM_GRACE_SECS: u64 = 30;
+
+/// Caches the platform can clear on its own (BAB 13.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CacheCategory {
+    /// Stream-only files that no stream uses and no pin keeps. Files of a running stream stay.
+    StreamCache,
+}
+
 /// Result of [`TorrentEngine::self_check`] (`windows.exe --self-check` uses it).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SelfCheckReport {
@@ -202,6 +214,8 @@ pub struct TorrentEngine {
     tracker_state: Mutex<HashMap<String, Vec<String>>>,
     /// Token of each external stream URL, keyed by stream session id, for revocation.
     external_streams: Mutex<HashMap<String, String>>,
+    /// The snapshot ticker of the running session. Shutdown aborts it.
+    ticker: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl std::fmt::Debug for TorrentEngine {
@@ -307,6 +321,7 @@ impl TorrentEngine {
             http_tasks: Mutex::new(HashMap::new()),
             tracker_state: Mutex::new(HashMap::new()),
             external_streams: Mutex::new(HashMap::new()),
+            ticker: Mutex::new(None),
         })
     }
 
@@ -323,20 +338,31 @@ impl TorrentEngine {
         let proxy = self.active_proxy()?;
         let dht = settings::bool_setting(&self.db, "enable_dht")?;
         let listen = self.listen_addr()?;
+        let quota = settings::int_setting(&self.db, "stream_cache_quota_bytes")?;
+        let stream = StreamCacheConfig {
+            cache_dir: self.data_dir.join("stream_cache"),
+            quota_bytes: u64::try_from(quota).unwrap_or(0),
+            grace_secs: STREAM_GRACE_SECS,
+        };
         let engine = Engine::start(EngineConfig {
             output_dir: downloads,
             mse,
             listen,
             dht,
             proxy,
-            stream: None,
+            stream: Some(stream),
         })
         .await
         .map_err(|e| engine_err(&e))?;
+        engine
+            .attach_stream_ledger(Arc::clone(&self.db))
+            .map_err(|e| engine_err(&e))?;
         let server = torrent_stream::StreamServer::start()
             .await
             .map_err(|_| TorrentCoreError::Network)?;
-        *locked(&self.session)? = Some(Arc::new(engine));
+        let session = Arc::new(engine);
+        self.spawn_ticker(Arc::clone(&session))?;
+        *locked(&self.session)? = Some(session);
         *locked(&self.stream_server)? = Some(Arc::new(server));
         self.emit(CoreEvent::SessionStarted);
         Ok(())
@@ -345,6 +371,9 @@ impl TorrentEngine {
     /// Stops the session and drops it. Safe to call when nothing runs.
     pub async fn shutdown(&self) -> Result<(), TorrentCoreError> {
         self.stop_http_tasks()?;
+        if let Some(task) = locked(&self.ticker)?.take() {
+            task.abort();
+        }
         let session = locked(&self.session)?.take();
         if let Some(engine) = session {
             engine.shutdown().await;
@@ -390,6 +419,39 @@ impl TorrentEngine {
             .await
             .map_err(|e| engine_err(&e))?;
         Ok(before.saturating_sub(session.stream_cache_used_bytes()))
+    }
+
+    /// Clears one cache category now (BAB 13.3). Returns the bytes freed. Needs a running
+    /// session.
+    pub async fn clear_cache_category(
+        &self,
+        category: CacheCategory,
+    ) -> Result<u64, TorrentCoreError> {
+        match category {
+            CacheCategory::StreamCache => {
+                let session = self.session()?;
+                let before = session.stream_cache_used_bytes();
+                session
+                    .clear_stream_cache()
+                    .await
+                    .map_err(|e| engine_err(&e))?;
+                Ok(before.saturating_sub(session.stream_cache_used_bytes()))
+            }
+        }
+    }
+
+    /// Adds a torrent whose files are streamed and then removed (BAB 10.4). Its files go to the
+    /// stream cache, which the cleaner removes after the grace period. Only `.torrent` bytes are
+    /// accepted. Returns the info hash. Needs a running session.
+    pub async fn add_stream_only_torrent(
+        &self,
+        bytes: Vec<u8>,
+    ) -> Result<String, TorrentCoreError> {
+        let session = self.session()?;
+        session
+            .add_stream_only_bytes(bytes, false)
+            .await
+            .map_err(|e| engine_err(&e))
     }
 
     fn session(&self) -> Result<Arc<Engine>, TorrentCoreError> {
@@ -1055,6 +1117,47 @@ mod tests {
         let unknown = engine.update_settings(r#"{"no_such_key": 1}"#);
         assert!(unknown.is_err());
         assert!(engine.update_settings("[1]").is_err());
+        drop(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clear_cache_needs_a_running_session() {
+        let (engine, dir) = engine_in_temp("clear-cache-stopped");
+        let result = engine
+            .clear_cache_category(CacheCategory::StreamCache)
+            .await;
+        assert!(matches!(result, Err(TorrentCoreError::NotStarted)));
+        drop(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stream_only_add_refuses_bytes_that_are_not_a_torrent() {
+        let (engine, dir) = engine_in_temp("stream-only-bad");
+        engine.start().await.unwrap();
+        let result = engine
+            .add_stream_only_torrent(b"not a torrent".to_vec())
+            .await;
+        assert!(result.is_err());
+        engine.shutdown().await.unwrap();
+        drop(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ticker_sends_snapshots_to_a_subscriber() {
+        let (engine, dir) = engine_in_temp("ticker");
+        engine.start().await.unwrap();
+        let mut events = engine.subscribe();
+        let wait = async {
+            loop {
+                if let Ok(CoreEvent::TorrentsTick { .. }) = events.recv().await {
+                    break;
+                }
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), wait)
+            .await
+            .expect("a snapshot within 5 seconds");
+        engine.shutdown().await.unwrap();
         drop(dir);
     }
 

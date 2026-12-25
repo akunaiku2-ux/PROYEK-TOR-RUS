@@ -67,17 +67,20 @@ The session and library surface is now live. All calls are additive; no M0 name 
 - Piece map: `get_piece_map_for_file(id, file_index, max_buckets)` groups the file's pieces into at most
   `max_buckets` buckets (4096 at most): `0` none there, `1` some, `2` all. Needs resolved metadata.
 - Platform: `on_app_foreground(is_foreground)`. In the background, RSS feeds poll at twice their interval.
-  `set_stream_cache_quota_bytes(bytes)` writes `stream_cache_quota_bytes`.
+  `set_stream_cache_quota_bytes(bytes)` writes `stream_cache_quota_bytes` and applies it to the running session at the next sweep.
 - Streams: `open_stream(id, file_index) -> StreamSession` grants a loopback URL for one file, with pieces
-  requested in order. `close_stream(session_id)` revokes it. Shutdown stops the stream server.
+  requested in order. `add_stream_only_torrent(bytes)` adds a `.torrent` whose files go to the stream
+  cache (`data_dir/stream_cache`), and the cleaner removes them after a 30 s grace period. The cache is
+  attached at every start, with the quota from settings. `close_stream(session_id)` revokes it. Shutdown stops the stream server.
 - HTTP downloads: `probe_http_url`, `enqueue_http_download`, `list_http_downloads`, `pause_http_download`, `resume_http_download`, `cancel_http_download` (segmented only can pause; resume checks size and strong ETag; custom headers not yet supported).
-- Storage: `storage_status` (free bytes and the stream cache quota), `get_storage_breakdown` (adds the stream cache bytes in use; zero while the session is stopped), `evict_stream_cache_now` (runs the cache sweep, returns bytes freed; needs a running session). `clear_cache_category` is not implemented.
+- Storage: `storage_status` (free bytes and the stream cache quota), `get_storage_breakdown` (adds the stream cache bytes in use; zero while the session is stopped), `evict_stream_cache_now` (runs the cache sweep, returns bytes freed; needs a running session). `clear_cache_category(CacheCategory::StreamCache)` removes the stream-only files that no stream uses and no pin keeps. A torrent with a pinned or open file keeps all its files. Returns the bytes freed; needs a running session. `StreamCache` is the only category: the app has no other cache.
 - Network: `notify_network_state`, then `apply_network_policy` (async). With `wifi_only` on, a
   cellular or offline link pauses the torrents the policy paused, and they resume when the link
   returns. Torrents the user paused stay paused.
 - Events: `subscribe()` returns a broadcast receiver of `CoreEvent`. Lagging receivers skip old
-  events. Events carry ids and flags only. They are sent on change. There is no 200 ms snapshot ticker
-  in this release: progress is read with `list_torrents()`.
+  events. Change events carry ids and flags only. While a session runs and someone subscribes,
+  `TorrentsTick { torrents }` carries a summary of every torrent every 200 ms (`TICK_MS`). The
+  ticker stops on shutdown. Other events are sent on change.
 - Logs: lines are redacted, kept in memory, and written to `data_dir/logs/alirin.log`, which
   rotates at 1 MiB and keeps three old files.
 - Platform (`torrent-ffi`): `add_torrent_from_fd(fd)` reads a detached `.torrent` descriptor (10 MiB cap).

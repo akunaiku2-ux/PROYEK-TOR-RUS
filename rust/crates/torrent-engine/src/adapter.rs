@@ -858,6 +858,23 @@ impl Engine {
     }
 
     pub async fn sweep_stream_cache(&self) -> Result<Vec<String>> {
+        self.sweep(false).await
+    }
+
+    /// Changes the stream cache quota of the running session. The next sweep applies it.
+    pub fn set_stream_quota(&self, bytes: u64) {
+        if let Some(budget) = self.book.budget() {
+            lock_budget(budget).set_quota(bytes);
+        }
+    }
+
+    /// Removes every stream-only file that no stream uses and no pin keeps. A torrent with a
+    /// pinned or open file keeps all its files. Returns the torrents removed.
+    pub async fn clear_stream_cache(&self) -> Result<Vec<String>> {
+        self.sweep(true).await
+    }
+
+    async fn sweep(&self, clear_all: bool) -> Result<Vec<String>> {
         let (Some(budget), Some(cfg)) = (self.book.budget(), self.stream_cfg.as_ref()) else {
             return Ok(Vec::new());
         };
@@ -881,9 +898,22 @@ impl Engine {
         let now = now_ms();
         let victims: Vec<String> = {
             let b = lock_budget(budget);
-            let mut victims = b.due_deletions(now, clamp_grace(cfg.grace_secs));
-            victims.extend(b.eviction_plan());
-            victims
+            if clear_all {
+                let kept: HashSet<String> = b
+                    .entries()
+                    .filter(|e| e.keep_pinned || e.active_handles > 0)
+                    .map(|e| e.torrent_id.clone())
+                    .collect();
+                b.entries()
+                    .filter(|e| e.mode.auto_delete_on_close())
+                    .filter(|e| !kept.contains(&e.torrent_id))
+                    .map(|e| e.id.clone())
+                    .collect()
+            } else {
+                let mut victims = b.due_deletions(now, clamp_grace(cfg.grace_secs));
+                victims.extend(b.eviction_plan());
+                victims
+            }
         };
         let mut torrents: Vec<String> = {
             let b = lock_budget(budget);

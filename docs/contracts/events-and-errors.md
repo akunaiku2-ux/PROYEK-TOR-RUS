@@ -22,7 +22,8 @@ flags only, never file contents, tokens, paths or peer addresses.
 - `TorrentAdded { id }`, `TorrentRemoved { id }`, `TorrentPaused { id }`, `TorrentResumed { id }`
 - `NetworkStateChanged(state)`, `NetworkPolicyChanged { paused }`
 - `SettingChanged { key }`, `ProxyChanged`, `RssChanged`
+- `TorrentsTick { torrents }`: every torrent's summary (id, paused, finished, progress and total bytes,
+  live peers), sent every 200 ms while a subscriber listens. It is the throttled progress stream the M0
+  draft called `TorrentProgress`. Ids stay strings (info hashes), not `u64`.
 
-Not in this release: a throttled per-torrent progress stream (the M0 draft named `TorrentProgress`, a
-150–250 ms throttle, and `u64` ids). Progress is read with `list_torrents()` or `get_torrent(id)`. A subscriber
-that falls behind skips old events and should re-read state.
+A subscriber that falls behind skips old events and should re-read state.

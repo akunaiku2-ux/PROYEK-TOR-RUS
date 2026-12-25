@@ -85,8 +85,10 @@ metainfo, and removal is refused for them. The list lives for the session.
 External stream URLs are exported: `open_external_stream(id, file_index, ttl_secs)` and
 `revoke_stream_token(session_id)`. `close_stream` also revokes them.
 
-Not yet exported: cache cleaner `clear_cache_category`, and the peers, web seeds and speed history
-fields of `TorrentDetailRecord`.
+`clear_cache_category(CacheCategory)` is exported (`StreamCache` is the only category). `add_stream_only_torrent(bytes)` is exported. The events
+list includes `TorrentsTick { torrents }`, sent every 200 ms while a listener is set.
+
+Not yet exported: the peers, web seeds and speed history fields of `TorrentDetailRecord`.
 `update_settings(patch)` is exported. `import_settings(json)` shares its check and write path.
 `subscribe_events` is `set_event_listener`, a callback, because the FFI cannot hand out a broadcast
 receiver. Share limits and file priority are per session. They are not stored in the ledger yet.

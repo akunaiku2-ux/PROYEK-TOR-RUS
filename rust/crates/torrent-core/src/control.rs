@@ -256,7 +256,11 @@ impl TorrentEngine {
     pub fn set_stream_cache_quota_bytes(&self, bytes: u64) -> Result<(), TorrentCoreError> {
         let value = i64::try_from(bytes);
         let value = value.map_err(|_| invalid("stream cache quota"))?;
-        self.set_setting("stream_cache_quota_bytes", serde_json::json!(value))
+        self.set_setting("stream_cache_quota_bytes", serde_json::json!(value))?;
+        if let Some(session) = crate::locked(&self.session)?.clone() {
+            session.set_stream_quota(bytes);
+        }
+        Ok(())
     }
 
     /// Piece states of one file of a torrent, grouped into at most `max_buckets` buckets.

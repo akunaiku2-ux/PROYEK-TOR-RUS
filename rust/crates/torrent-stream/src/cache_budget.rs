@@ -81,6 +81,11 @@ impl CacheBudget {
         self.quota_bytes
     }
 
+    /// Changes the disk quota. The next sweep applies it.
+    pub fn set_quota(&mut self, quota_bytes: u64) {
+        self.quota_bytes = quota_bytes;
+    }
+
     /// Look up an entry.
     pub fn get(&self, id: &str) -> Option<&Entry> {
         self.entries.get(id)

@@ -182,6 +182,15 @@ pub enum AppEvent {
     SettingChanged { key: String },
     ProxyChanged,
     RssChanged,
+    TorrentsTick {
+        torrents: Vec<TorrentSummary>,
+    },
+}
+
+/// Caches the app can clear (BAB 13.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CacheCategory {
+    StreamCache,
 }
 
 /// Implemented by the platform. Called from a background task, never from the UI thread.
@@ -373,6 +382,9 @@ fn ffi_event(event: torrent_core::CoreEvent) -> AppEvent {
         Core::SettingChanged { key } => AppEvent::SettingChanged { key },
         Core::ProxyChanged => AppEvent::ProxyChanged,
         Core::RssChanged => AppEvent::RssChanged,
+        Core::TorrentsTick { torrents } => AppEvent::TorrentsTick {
+            torrents: torrents.into_iter().map(ffi_summary).collect(),
+        },
     }
 }
 
@@ -1163,6 +1175,26 @@ impl TorrentEngine {
     /// Runs the stream cache sweep now. Returns the bytes freed.
     pub fn evict_stream_cache_now(&self) -> Result<u64, FfiError> {
         guard(|| Ok(self.runtime.block_on(self.inner.evict_stream_cache_now())?))
+    }
+
+    /// Adds a torrent whose files are streamed and then removed. Only `.torrent` bytes are
+    /// accepted. Returns the info hash.
+    pub fn add_stream_only_torrent(&self, bytes: Vec<u8>) -> Result<String, FfiError> {
+        guard(|| {
+            let adding = self.inner.add_stream_only_torrent(bytes);
+            Ok(self.runtime.block_on(adding)?)
+        })
+    }
+
+    /// Clears one cache category now. Returns the bytes freed. Needs a running session.
+    pub fn clear_cache_category(&self, category: CacheCategory) -> Result<u64, FfiError> {
+        guard(|| {
+            let core = match category {
+                CacheCategory::StreamCache => torrent_core::CacheCategory::StreamCache,
+            };
+            let inner = &self.inner;
+            Ok(self.runtime.block_on(inner.clear_cache_category(core))?)
+        })
     }
 
     /// Trackers a torrent announces to now: its source list, or the last edited list.
