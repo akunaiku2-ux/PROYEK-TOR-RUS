@@ -117,9 +117,12 @@ ledger); `subscribe_events` = `set_event_listener` (callback).
    TLS init hook (UI-HC-13) tepat sebelum request HTTPS pertama, surface gateway penuh,
    nonaktifkan preview, `torrent-core` live di Windows (buka `handoff:ui-to-core` bila ada
    selisih API — jangan sentuh `rust/**`).
-2. **M7** — tag `v1.0.0` (koordinasi via Status Board issue #2): `release.yml` akan menjalankan
-   kedua CI via `workflow_call`, merakit `android-arm64-apk` + `app-windows-x64-portable.zip` +
-   `SHA256SUMS.txt`, lalu menerbitkan GitHub Release (dipantau + diverifikasi).
+2. **M7** — tag `v1.0.0` (koordinasi via Status Board issue #2): rantai rilis **SUDAH
+   diverifikasi ujung-ke-ujung via dry-run** — run `51754117095` (workflow_dispatch): kedua CI
+   sukses, `android-arm64-apk` (3.869.756 B, `signing-status-signed-release`),
+   `windows-x64-portable` (5.084.778 B), dan `SHA256SUMS.txt` dirakit ke artifact
+   `release-dryrun-assets` (8.954.542 B); langkah `Create GitHub Release` ter-skip dengan benar
+   (hanya aktif pada tag `v*.*.*`). Tinggal eksekusi: push tag `v1.0.0` + verifikasi rilis terbit.
 3. Perbarui Status Board setelah rilis; laporan ini disahkan final.
 
 ## 7. Etika & kepatuhan
