@@ -1155,6 +1155,10 @@ mod tests {
         out
     }
 
+    fn row_count(db: &Db) -> usize {
+        torrent_db::repo::list_torrents(db).unwrap().len()
+    }
+
     /// Stream-only ledger persistence across a restart (BAB 10.4): the torrent row and the cache
     /// entry survive, the cache bytes are recounted from the ledger, a folder that an entry refers
     /// to is kept, and an unreferenced folder is removed.
@@ -1197,14 +1201,23 @@ mod tests {
             .join("stream_tmp")
             .join("0000000000000000000000000000000000000000");
         std::fs::create_dir_all(&orphan).unwrap();
-        let rows_before_shutdown = torrent_db::repo::list_torrents(&engine.db)
-            .unwrap()
-            .len();
+        let rows_before_shutdown = row_count(&engine.db);
+        // Flush the write-ahead log into the main file, then record what each file looks like.
+        engine
+            .db
+            .with_conn(|conn| {
+                conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+                Ok(())
+            })
+            .unwrap();
+        let db_file = dir.join(DB_FILE);
+        let wal_file = dir.join(format!("{DB_FILE}-wal"));
+        let db_bytes_before = std::fs::metadata(&db_file).map(|m| m.len()).unwrap_or(0);
         engine.shutdown().await.unwrap();
-        let rows_after_shutdown = torrent_db::repo::list_torrents(&engine.db)
-            .unwrap()
-            .len();
+        let rows_after_shutdown = row_count(&engine.db);
         drop(engine);
+        let db_bytes_after = std::fs::metadata(&db_file).map(|m| m.len()).unwrap_or(0);
+        let wal_exists = wal_file.exists();
 
         // Second session on the same data directory.
         let engine = TorrentEngine::new(CoreConfig {
@@ -1212,20 +1225,18 @@ mod tests {
             tls: TlsMode::WebpkiRoots,
         })
         .unwrap();
-        let rows_before_start = torrent_db::repo::list_torrents(&engine.db)
-            .unwrap()
-            .len();
+        let rows_before_start = row_count(&engine.db);
         engine.start().await.unwrap();
-        let rows_after_start = torrent_db::repo::list_torrents(&engine.db)
-            .unwrap()
-            .len();
+        let rows_after_start = row_count(&engine.db);
         let again = torrent_db::repo::get_torrent_by_hash(&engine.db, &hash)
             .unwrap()
             .unwrap_or_else(|| {
                 panic!(
                     "ledger row lost: rows before_shutdown={rows_before_shutdown} \
                      after_shutdown={rows_after_shutdown} before_start={rows_before_start} \
-                     after_start={rows_after_start} hash={hash}"
+                     after_start={rows_after_start} db_bytes={db_bytes_before}/{db_bytes_after} \
+                     wal_after_drop={wal_exists} hash={hash} dir={}",
+                    dir.display()
                 )
             });
         assert_eq!(again.run_mode, "stream_only");
