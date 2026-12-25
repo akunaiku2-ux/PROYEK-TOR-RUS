@@ -6,6 +6,100 @@
 //! immune to windows-sys type-layout changes across versions (HANDLE moved between `isize` and
 //! pointer types over time).
 
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Sender;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::state::app_state::Message;
+
+/// Endpoint file (inside the user-owned data dir) holding `port` + `token` lines.
+pub const ENDPOINT_FILE: &str = "ipc-endpoint.txt";
+
+/// Path of the IPC endpoint file for a given data directory.
+pub fn endpoint_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(ENDPOINT_FILE)
+}
+
+fn random_token() -> String {
+    use std::hash::{Hash, Hasher};
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    nanos.hash(&mut hasher);
+    std::process::id().hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+/// Primary instance: bind a loopback listener and publish `{port, token}` into
+/// `<data_dir>/ipc-endpoint.txt`. Connections must prove the token before their
+/// arguments are forwarded as app messages (§8.5 private loopback IPC).
+pub fn spawn_listener(data_dir: &Path, tx: Sender<Message>) {
+    let listener = match TcpListener::bind("127.0.0.1:0") {
+        Ok(listener) => listener,
+        Err(_) => return,
+    };
+    let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+    if port == 0 {
+        return;
+    }
+    let token = random_token();
+    if std::fs::write(endpoint_path(data_dir), format!("{port}\n{token}\n")).is_err() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else {
+                continue;
+            };
+            handle_connection(stream, &token, &tx);
+        }
+    });
+}
+
+fn handle_connection(mut stream: TcpStream, expected_token: &str, tx: &Sender<Message>) {
+    let mut text = String::new();
+    let _ = stream.read_to_string(&mut text);
+    let mut lines = text.lines();
+    if lines.next() != Some(expected_token) {
+        return;
+    }
+    let _ = tx.send(Message::TrayOpen);
+    for arg in lines {
+        let arg = arg.trim();
+        if arg.is_empty() {
+            continue;
+        }
+        if arg.starts_with("magnet:?") {
+            let _ = tx.send(Message::ClipboardText(arg.to_string()));
+        } else {
+            let _ = tx.send(Message::TorrentFileDropped(PathBuf::from(arg)));
+        }
+    }
+}
+
+/// Second instance: forward argv (magnet links / .torrent paths) to the primary
+/// via the published loopback endpoint, then exit cleanly (§8.5).
+pub fn forward_args(data_dir: &Path, args: &[String]) -> Result<(), String> {
+    let text = std::fs::read_to_string(endpoint_path(data_dir)).map_err(|e| e.to_string())?;
+    let mut lines = text.lines();
+    let port_line = lines.next().ok_or("missing port")?;
+    let port: u16 = port_line
+        .trim()
+        .parse()
+        .map_err(|_| "bad port".to_string())?;
+    let token = lines.next().ok_or("missing token")?;
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+    writeln!(stream, "{token}").map_err(|e| e.to_string())?;
+    for arg in args {
+        writeln!(stream, "{arg}").map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 pub const MUTEX_NAME: &str = "Alirin.SingleInstance.v1";
 
 #[cfg(windows)]
@@ -97,5 +191,66 @@ mod tests {
     fn primary_acquires_mutex() {
         // In a fresh process the mutex is free, so we become primary.
         assert!(SingleInstance::acquire().is_some());
+    }
+
+    #[test]
+    fn ipc_roundtrip_forwards_args_to_primary() {
+        let dir = std::env::temp_dir().join(format!("alirin-ipc-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let (tx, rx) = std::sync::mpsc::channel();
+        spawn_listener(&dir, tx);
+        let args = vec![
+            "magnet:?xt=urn:btih:abc123".to_string(),
+            "C:/x/movie.torrent".to_string(),
+        ];
+        forward_args(&dir, &args).expect("forward to loopback listener");
+        let first = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("primary should raise its window");
+        assert!(matches!(first, Message::TrayOpen));
+        let magnet = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("magnet arg forwarded");
+        assert!(
+            matches!(&magnet, Message::ClipboardText(text) if text.starts_with("magnet:?")),
+            "unexpected magnet message: {magnet:?}"
+        );
+        let dropped = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("torrent path forwarded");
+        assert!(
+            matches!(
+                &dropped,
+                Message::TorrentFileDropped(path)
+                    if path.ends_with("movie.torrent")
+            ),
+            "unexpected drop message: {dropped:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ipc_rejects_wrong_token() {
+        let dir = std::env::temp_dir()
+            .join(format!("alirin-ipc-bad-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let (tx, rx) = std::sync::mpsc::channel();
+        spawn_listener(&dir, tx);
+        let endpoint = std::fs::read_to_string(endpoint_path(&dir)).expect("endpoint written");
+        let port: u16 = endpoint
+            .lines()
+            .next()
+            .expect("port line")
+            .trim()
+            .parse()
+            .expect("port parses");
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        writeln!(stream, "deadbeefdeadbeef").expect("write bad token");
+        drop(stream);
+        assert!(
+            rx.recv_timeout(Duration::from_millis(400)).is_err(),
+            "wrong token must not reach the primary"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

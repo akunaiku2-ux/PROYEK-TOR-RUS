@@ -157,7 +157,9 @@ core: `clear_cache_category` **sudah diekspor** (branch PR #16 @ `b305fe9` — m
   (`shortcut_message` — Ctrl+V/O/F/I/P/,/N, Space/Enter/Del/Esc/F5), **dialog konfirmasi hapus**
   (Remove Only vs Remove and Delete Files; Esc membatalkan / membersihkan seleksi), dan
   **drag-and-drop file `.torrent`** ke jendela membuka Add dialog, dan **tray §8.5** lengkap:
-  klik kiri ikon = tampil/sembunyi jendela, tooltip dinamis mengikuti status.
+  klik kiri ikon = tampil/sembunyi jendela, tooltip dinamis mengikuti status); instance
+  kedua meneruskan argumen magnet/`.torrent` ke instance pertama via IPC loopback privat
+  bertoken di direktori data (§8.5, teruji roundtrip + tolak token salah).
 - §12.3: `@Immutable` seluruh model UI + model gateway, `key`/`contentType` pada SEMUA lazy list,
   `PieceMapCanvas` render `drawRect` langsung, TalkBack `contentDescription`/`stateDescription`,
   `tabular-nums` (`fontFeatureSettings "tnum"`), Windows `iced` event-driven (idle CPU rendah).

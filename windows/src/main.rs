@@ -29,11 +29,20 @@ fn main() -> iced::Result {
         std::process::exit(self_check());
     }
 
-    // Single-instance gate (UI spec §8.5): a second launch exits immediately.
+    // Single-instance gate (UI spec §8.5): a second launch forwards its
+    // magnet/.torrent arguments to the primary instance, then exits cleanly.
     let _single_instance = match platform::single_instance::SingleInstance::acquire() {
         Some(guard) => guard,
         None => {
-            alirin::eprint_line("Alirin is already running — exiting this instance");
+            let paths = portable::resolve_current(alirin::APP_NAME);
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            if platform::single_instance::forward_args(&paths.root_dir, &args).is_ok() {
+                alirin::print_line(
+                    "Alirin is already running — request forwarded to the running instance",
+                );
+            } else {
+                alirin::eprint_line("Alirin is already running — exiting this instance");
+            }
             return Ok(());
         }
     };
@@ -44,7 +53,8 @@ fn main() -> iced::Result {
         alirin::eprint_line(&format!("alirin: tray unavailable: {e}"));
     }
 
-    alirin::ui::shell::run(Some(rx))
+    let (ipc_tx, ipc_rx) = std::sync::mpsc::channel();
+    alirin::ui::shell::run(Some(rx), Some(ipc_tx), Some(ipc_rx))
 }
 
 /// Headless self-check used by CI smoke tests and the Support screen parity check.
@@ -52,24 +62,7 @@ fn self_check() -> i32 {
     let mut failures = 0u32;
 
     // 1. Portable path resolution + directory creation.
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .unwrap_or_default();
-    let base = directories::BaseDirs::new();
-    let roaming = base
-        .as_ref()
-        .map(|b| b.config_dir().to_path_buf())
-        .unwrap_or_else(std::env::temp_dir);
-    let cache = base
-        .as_ref()
-        .map(|b| b.cache_dir().to_path_buf())
-        .unwrap_or_else(std::env::temp_dir);
-    let downloads = directories::UserDirs::new()
-        .and_then(|u| u.download_dir().map(|d| d.to_path_buf()))
-        .unwrap_or_else(std::env::temp_dir);
-    let paths =
-        portable::resolve_app_paths(&exe_dir, &roaming, &cache, &downloads, alirin::APP_NAME);
+    let paths = portable::resolve_current(alirin::APP_NAME);
     match portable::ensure_dirs(&paths) {
         Ok(()) => alirin::print_line(&format!(
             "[ok] app dirs ready (portable={})",
