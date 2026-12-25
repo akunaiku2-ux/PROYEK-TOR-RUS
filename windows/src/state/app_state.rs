@@ -314,9 +314,7 @@ impl AppState {
             || self.torrents.iter().any(|t| {
                 matches!(
                     t.state,
-                    TorrentState::Downloading
-                        | TorrentState::Streaming
-                        | TorrentState::Checking
+                    TorrentState::Downloading | TorrentState::Streaming | TorrentState::Checking
                 )
             })
     }
@@ -815,7 +813,7 @@ impl AppState {
                     iced::window::set_mode(id, iced::window::Mode::Hidden)
                 }
                 CloseBehavior::Exit => iced::exit(),
-            }
+            },
             Message::TrayToggle => {
                 // §8.5: left-click on the tray icon shows/hides the window.
                 if self.window_hidden {
@@ -1315,7 +1313,11 @@ mod tests {
     fn close_behavior_follows_transfer_and_setting() {
         let mut s = AppState::default();
         assert!(s.settings.close_to_tray, "Close to Tray defaults on (§8.5)");
-        assert_eq!(s.close_behavior(), CloseBehavior::Exit, "idle app exits on close");
+        assert_eq!(
+            s.close_behavior(),
+            CloseBehavior::Exit,
+            "idle app exits on close"
+        );
         s.torrents.push(sample()); // Downloading
         assert_eq!(s.close_behavior(), CloseBehavior::HideToTray);
         let _ = s.update(Message::ToggleCloseToTray(false));
