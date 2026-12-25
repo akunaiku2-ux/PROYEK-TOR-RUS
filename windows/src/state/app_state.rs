@@ -59,7 +59,7 @@ impl SortKind {
         SortKind::Ratio,
     ];
 
-    pub fn next(self) -> Self {
+    pub fn cycle(self) -> Self {
         match self {
             SortKind::Name => SortKind::Progress,
             SortKind::Progress => SortKind::DownloadSpeed,
@@ -426,7 +426,7 @@ impl AppState {
                 Command::none()
             }
             Message::CycleSort => {
-                self.sort = self.sort.next();
+                self.sort = self.sort.cycle();
                 Command::none()
             }
             Message::SearchChanged(s) => {
