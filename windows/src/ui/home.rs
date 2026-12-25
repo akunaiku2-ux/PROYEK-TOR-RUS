@@ -3,7 +3,7 @@
 use iced::widget::{button, column, container, progress_bar, row, text};
 use iced::{Alignment::Center, Element, Fill, Theme};
 
-use crate::state::app_state::{AppState, Filter, Message, TorrentRow, TorrentState};
+use crate::state::app_state::{AppState, BannerKind, Filter, Message, TorrentRow, TorrentState};
 use crate::state::format;
 use crate::state::i18n::{TextKey, t};
 use crate::theme::palette::Palette;
@@ -25,7 +25,14 @@ pub fn view<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
         .into()
     };
 
-    column![chips, ui::vspace(4.0), list].spacing(0).into()
+    let banner: Element<'_, Message> = match state.banner() {
+        Some(kind) => banner_view(state, pal, kind),
+        None => ui::vspace(0.0),
+    };
+
+    column![chips, ui::vspace(4.0), banner, list]
+        .spacing(0)
+        .into()
 }
 
 fn filter_chips<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
@@ -69,7 +76,30 @@ fn filter_chips<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
                 }),
         );
     }
+    chips = chips.push(iced::widget::space().width(Fill));
+    let sort_label = format!(
+        "{}: {}",
+        t(state.lang, TextKey::SortLabel),
+        t(state.lang, state.sort.label_key())
+    );
+    chips = chips.push(
+        button(text(sort_label).size(12).color(pal.on_surface_variant))
+            .on_press(Message::CycleSort)
+            .padding(ui::pad_inset(6.0, 12.0)),
+    );
     chips.into()
+}
+
+fn banner_view<'a>(state: &'a AppState, pal: Palette, kind: BannerKind) -> Element<'a, Message> {
+    let (key, accent) = match kind {
+        BannerKind::Error => (TextKey::StateError, pal.error),
+        BannerKind::NoPeers => (TextKey::NoPeersYet, pal.warning),
+    };
+    container(text(t(state.lang, key)).size(13).color(accent))
+        .padding(ui::pad_inset(8.0, 12.0))
+        .width(Fill)
+        .style(move |_t: &Theme| ui::card(pal, ui::RADIUS_SM))
+        .into()
 }
 
 fn empty_state<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
