@@ -78,7 +78,8 @@ berbeda. Semuanya tercakup pada skrip **`docs/uat-checklist.md`** (dijalankan sa
   - `app-windows-x64-portable.zip` **5.084.778 B** + EXE hasil build release (LTO thin, stripped)
   - Smoke test CI: **`--version`** mencetak `Alirin v<ver> (pure-rust windows-x64)` (§8.5)
     exit 0 (versi engine tampak pada baris `--self-check`);
-    **`--self-check`** (paths, facade engine, paritas i18n EN/ID) exit 0
+    **`--self-check`** (paths, facade engine, bind loopback `127.0.0.1`, paritas i18n EN/ID)
+    exit 0
   - Isi zip diasersi CI (§9.2): `*.exe`, `portable.mode`, `README-PORTABLE.txt`, `NOTICE-UI.md`,
     `NOTICE-CORE.md`
 

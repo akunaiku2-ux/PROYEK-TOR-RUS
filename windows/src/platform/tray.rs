@@ -11,10 +11,10 @@ pub fn spawn_tray(tx: std::sync::mpsc::Sender<Message>) -> Result<(), String> {
 
     let menu = Menu::new();
     let open = MenuItem::with_id("open", "Open", true, None);
-    let add = MenuItem::with_id("add", "Add from clipboard", true, None);
+    let add = MenuItem::with_id("add", "Add Magnet from Clipboard", true, None);
     let pause = MenuItem::with_id("pause", "Pause All", true, None);
     let resume = MenuItem::with_id("resume", "Resume All", true, None);
-    let quit = MenuItem::with_id("quit", "Quit", true, None);
+    let quit = MenuItem::with_id("quit", "Exit", true, None);
     for item in [&open as &dyn IsMenuItem, &add, &pause, &resume, &quit] {
         menu.append(item).map_err(|e| e.to_string())?;
     }
