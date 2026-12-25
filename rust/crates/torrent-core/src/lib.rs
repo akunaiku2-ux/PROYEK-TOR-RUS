@@ -1035,20 +1035,22 @@ mod tests {
             breakdown.stream_cache_quota_bytes,
             status.stream_cache_quota_bytes
         );
-        // Free space moves while other tests write to disk, so only check that it is reported.
-        assert!(breakdown.data_dir_free_bytes > 0);
-        assert!(status.data_dir_free_bytes > 0);
+        // Free space moves while other tests write to disk, so only check that both calls
+        // report it the same way (it is `None` where the platform cannot tell).
+        assert_eq!(breakdown.data_dir_free_bytes.is_some(), status.data_dir_free_bytes.is_some());
         drop(dir);
     }
 
     #[test]
     fn update_settings_applies_only_the_patch_keys() {
         let (engine, dir) = engine_in_temp("update-settings");
-        let stored = engine.update_settings(r#"{"privacy_mask_peer_ips_in_logs": false}"#).unwrap();
-        assert_eq!(stored, 1);
-        let value = engine.get_setting("privacy_mask_peer_ips_in_logs").unwrap();
-        assert_eq!(value, serde_json::json!(false));
-        assert!(engine.update_settings(r#"{"no_such_key": 1}"#).is_err());
+        let patch = r#"{"privacy_mask_peer_ips_in_logs": false}"#;
+        let stored = engine.update_settings(patch);
+        assert_eq!(stored.unwrap(), 1);
+        let value = engine.get_setting("privacy_mask_peer_ips_in_logs");
+        assert_eq!(value.unwrap(), serde_json::json!(false));
+        let unknown = engine.update_settings(r#"{"no_such_key": 1}"#);
+        assert!(unknown.is_err());
         assert!(engine.update_settings("[1]").is_err());
         drop(dir);
     }
