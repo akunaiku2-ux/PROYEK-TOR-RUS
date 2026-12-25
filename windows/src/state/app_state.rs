@@ -89,6 +89,13 @@ pub enum BannerKind {
     NoPeers,
 }
 
+/// What the window close button does (master §8.5 Close-to-Tray default).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseBehavior {
+    HideToTray,
+    Exit,
+}
+
 /// Stable text-input id for the top-bar search field (Ctrl+F focus target).
 pub const SEARCH_ID: &str = "alirin-search";
 
@@ -185,6 +192,7 @@ pub struct SettingsState {
     pub dynamic_color: bool,
     pub amoled_black: bool,
     pub keep_screen_on: bool,
+    pub close_to_tray: bool,
     pub default_player: String,
     pub global_dl_cap: u64,
     pub global_ul_cap: u64,
@@ -198,6 +206,7 @@ impl Default for SettingsState {
             dynamic_color: true,
             amoled_black: false,
             keep_screen_on: true,
+            close_to_tray: true,
             default_player: String::new(),
             global_dl_cap: 0,
             global_ul_cap: 0,
@@ -298,6 +307,29 @@ impl AppState {
         }
     }
 
+    /// True while any live transfer is running (drives Close-to-Tray, §8.5).
+    pub fn has_active_transfer(&self) -> bool {
+        self.status.down > 0.0
+            || self.status.up > 0.0
+            || self.torrents.iter().any(|t| {
+                matches!(
+                    t.state,
+                    TorrentState::Downloading
+                        | TorrentState::Streaming
+                        | TorrentState::Checking
+                )
+            })
+    }
+
+    /// Close-button behavior: hide to tray only when enabled AND transferring.
+    pub fn close_behavior(&self) -> CloseBehavior {
+        if self.settings.close_to_tray && self.has_active_transfer() {
+            CloseBehavior::HideToTray
+        } else {
+            CloseBehavior::Exit
+        }
+    }
+
     pub fn selected(&self) -> Option<&TorrentRow> {
         self.selected_id
             .and_then(|id| self.torrents.iter().find(|t| t.id == id))
@@ -389,6 +421,7 @@ pub enum Message {
     ToggleDynamicColor(bool),
     ToggleAmoled(bool),
     ToggleKeepScreenOn(bool),
+    ToggleCloseToTray(bool),
     DefaultPlayerChanged(String),
     GlobalDlCapChanged(u64),
     GlobalUlCapChanged(u64),
@@ -697,6 +730,10 @@ impl AppState {
                 self.settings.amoled_black = v;
                 Command::none()
             }
+            Message::ToggleCloseToTray(v) => {
+                self.settings.close_to_tray = v;
+                Command::none()
+            }
             Message::ToggleKeepScreenOn(v) => {
                 self.settings.keep_screen_on = v;
                 Command::none()
@@ -771,10 +808,13 @@ impl AppState {
                     Command::none()
                 }
             },
-            Message::CloseRequested(id) => {
-                // Close button minimizes to tray (UI spec §8.5); the tray "Quit" item exits.
-                self.window_hidden = true;
-                iced::window::set_mode(id, iced::window::Mode::Hidden)
+            Message::CloseRequested(id) => match self.close_behavior() {
+                // §8.5: Close-to-Tray is on by default only while a transfer runs.
+                CloseBehavior::HideToTray => {
+                    self.window_hidden = true;
+                    iced::window::set_mode(id, iced::window::Mode::Hidden)
+                }
+                CloseBehavior::Exit => iced::exit(),
             }
             Message::TrayToggle => {
                 // §8.5: left-click on the tray icon shows/hides the window.
@@ -907,12 +947,13 @@ async fn scan_cleaner(paths: Option<crate::state::portable::AppPaths>) -> Vec<(S
 
 fn settings_to_ini(s: &SettingsState) -> String {
     format!(
-        "theme={}\nlang={}\ndynamic_color={}\namoled_black={}\nkeep_screen_on={}\ndefault_player={}\nglobal_dl_cap={}\nglobal_ul_cap={}\n",
+        "theme={}\nlang={}\ndynamic_color={}\namoled_black={}\nkeep_screen_on={}\nclose_to_tray={}\ndefault_player={}\nglobal_dl_cap={}\nglobal_ul_cap={}\n",
         s.theme as u8,
         s.lang.code(),
         s.dynamic_color,
         s.amoled_black,
         s.keep_screen_on,
+        s.close_to_tray,
         s.default_player,
         s.global_dl_cap,
         s.global_ul_cap,
@@ -944,6 +985,7 @@ fn settings_from_ini(text: &str) -> Result<SettingsState, String> {
             "dynamic_color" => s.dynamic_color = value.trim() == "true",
             "amoled_black" => s.amoled_black = value.trim() == "true",
             "keep_screen_on" => s.keep_screen_on = value.trim() == "true",
+            "close_to_tray" => s.close_to_tray = value.trim() == "true",
             "default_player" => s.default_player = value.trim().to_string(),
             "global_dl_cap" => {
                 s.global_dl_cap = value.trim().parse().map_err(|_| "bad global_dl_cap")?;
@@ -1266,6 +1308,34 @@ mod tests {
         assert_eq!(
             s.toast.as_deref(),
             Some("Only .torrent files can be dropped")
+        );
+    }
+
+    #[test]
+    fn close_behavior_follows_transfer_and_setting() {
+        let mut s = AppState::default();
+        assert!(s.settings.close_to_tray, "Close to Tray defaults on (§8.5)");
+        assert_eq!(s.close_behavior(), CloseBehavior::Exit, "idle app exits on close");
+        s.torrents.push(sample()); // Downloading
+        assert_eq!(s.close_behavior(), CloseBehavior::HideToTray);
+        let _ = s.update(Message::ToggleCloseToTray(false));
+        assert_eq!(
+            s.close_behavior(),
+            CloseBehavior::Exit,
+            "setting off always exits"
+        );
+        let _ = s.update(Message::ToggleCloseToTray(true));
+        s.torrents[0].state = TorrentState::Seeding;
+        assert_eq!(
+            s.close_behavior(),
+            CloseBehavior::Exit,
+            "zero speeds are not an active transfer"
+        );
+        s.status.down = 1.0;
+        assert_eq!(
+            s.close_behavior(),
+            CloseBehavior::HideToTray,
+            "live speed counts as an active transfer"
         );
     }
 

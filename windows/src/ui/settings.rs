@@ -51,6 +51,9 @@ fn appearance<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
             toggler(state.settings.keep_screen_on)
                 .label(t(state.lang, TextKey::KeepScreenOn))
                 .on_toggle(Message::ToggleKeepScreenOn),
+            toggler(state.settings.close_to_tray)
+                .label(t(state.lang, TextKey::CloseToTray))
+                .on_toggle(Message::ToggleCloseToTray),
             toggler(state.settings.dynamic_color).label(t(state.lang, TextKey::DynamicColor)),
         ]
         .spacing(10),
