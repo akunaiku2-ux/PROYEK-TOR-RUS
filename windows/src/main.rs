@@ -92,7 +92,11 @@ fn self_check() -> i32 {
             } else {
                 alirin::print_line(&format!(
                     "[fail] engine self-check: {} (sqlite ok={} writable={} loopback={} ready={})",
-                    r.engine_version, r.sqlite_ok, r.data_dir_writable, r.loopback_ok, r.engine_ready
+                    r.engine_version,
+                    r.sqlite_ok,
+                    r.data_dir_writable,
+                    r.loopback_ok,
+                    r.engine_ready
                 ));
                 failures += 1;
             }

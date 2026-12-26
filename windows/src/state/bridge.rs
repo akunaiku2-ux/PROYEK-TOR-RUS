@@ -277,8 +277,20 @@ fn is_playable_path(path: &str) -> bool {
     let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     matches!(
         ext.as_str(),
-        "mkv" | "mp4" | "avi" | "mov" | "webm" | "m4v" | "ts" | "m2ts" | "mp3" | "m4a" | "flac"
-            | "opus" | "ogg" | "wav"
+        "mkv"
+            | "mp4"
+            | "avi"
+            | "mov"
+            | "webm"
+            | "m4v"
+            | "ts"
+            | "m2ts"
+            | "mp3"
+            | "m4a"
+            | "flac"
+            | "opus"
+            | "ogg"
+            | "wav"
     )
 }
 
@@ -287,8 +299,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("alirin-bridge-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("alirin-bridge-{tag}-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         dir
     }
@@ -336,7 +347,10 @@ mod tests {
         let hash = "0123456789abcdef0123456789abcdef01234567";
         assert_eq!(row_id_for_key(hash), 0x0123_4567_89ab_cdef);
         assert_eq!(row_id_for_key(hash), row_id_for_key(hash));
-        assert_ne!(row_id_for_key(hash), row_id_for_key("fedcba9876543210fedcba9876543210fedcba98"));
+        assert_ne!(
+            row_id_for_key(hash),
+            row_id_for_key("fedcba9876543210fedcba9876543210fedcba98")
+        );
         assert_ne!(row_id_for_key("http-1"), 0);
     }
 }

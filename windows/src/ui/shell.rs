@@ -93,9 +93,7 @@ fn engine_command(
             }
             let Some(bridge) = bridge.clone() else {
                 return Some(Command::perform(
-                    async {
-                        Message::EngineNotice("Engine unavailable — add not sent".into())
-                    },
+                    async { Message::EngineNotice("Engine unavailable — add not sent".into()) },
                     |m| m,
                 ));
             };
@@ -179,9 +177,7 @@ fn engine_command(
             };
             let Some(bridge) = bridge.clone() else {
                 return Some(Command::perform(
-                    async {
-                        Message::PlayerLaunched("Player unavailable: engine offline".into())
-                    },
+                    async { Message::PlayerLaunched("Player unavailable: engine offline".into()) },
                     |m| m,
                 ));
             };
@@ -195,9 +191,7 @@ fn engine_command(
                     match launched {
                         Ok(Ok(text)) => Message::PlayerLaunched(text),
                         Ok(Err(e)) => Message::PlayerLaunched(format!("Player launch failed: {e}")),
-                        Err(e) => {
-                            Message::PlayerLaunched(format!("Player launch failed: {e}"))
-                        }
+                        Err(e) => Message::PlayerLaunched(format!("Player launch failed: {e}")),
                     }
                 },
                 |m| m,
@@ -216,13 +210,11 @@ where
         async move {
             let rows_bridge = bridge.clone();
             match tokio::task::spawn_blocking(move || op(bridge)).await {
-                Ok(Ok(())) => {
-                    match tokio::task::spawn_blocking(move || rows_bridge.rows()).await {
-                        Ok(Ok(rows)) => Message::RowsRefreshed(rows),
-                        Ok(Err(e)) => Message::EngineNotice(format!("engine refresh failed: {e}")),
-                        Err(e) => Message::EngineNotice(format!("engine task failed: {e}")),
-                    }
-                }
+                Ok(Ok(())) => match tokio::task::spawn_blocking(move || rows_bridge.rows()).await {
+                    Ok(Ok(rows)) => Message::RowsRefreshed(rows),
+                    Ok(Err(e)) => Message::EngineNotice(format!("engine refresh failed: {e}")),
+                    Err(e) => Message::EngineNotice(format!("engine task failed: {e}")),
+                },
                 Ok(Err(e)) => Message::EngineNotice(e),
                 Err(e) => Message::EngineNotice(format!("engine task failed: {e}")),
             }
