@@ -86,10 +86,16 @@ The session and library surface is now live. All calls are additive; no M0 name 
 - Platform (`torrent-ffi`): `add_torrent_from_fd(fd)` reads a detached `.torrent` descriptor (10 MiB cap).
   The event listener is held weakly by the forwarding task and released by `shutdown`; see
   `uniffi-contract.md`.
-- Applied at session start (`start`, CI-confirmed on `75d12b7`): `enable_lsd`, `enable_upnp`,
-  `enable_utp`. UPnP and uTP take effect only when `listen_port` is non-zero.
-- Not yet applied by the engine: `enable_pex`, `global_max_ul_bps`, `no_seed_default`,
-  `webseed_enabled`, `default_run_mode`. They are stored and validated, so the UI can show them.
+- Applied at session start (`start`, CI-confirmed on `088b3ab`): `enable_lsd`, `enable_upnp`,
+  `enable_utp`, `enable_pex`, `webseed_enabled`. UPnP and uTP take effect only when `listen_port`
+  is non-zero. `enable_pex` stops PEX sending and needs the patched rqbit fork
+  (`rust/patches/0002`); incoming PEX is still read. `webseed_enabled` stops the torrent's own web
+  seeds and the HTTP fallback.
+- Applied on change or add (CI-confirmed on `088b3ab`): `global_max_ul_bps` combines with each
+  torrent's own upload cap (the smaller wins) and is re-applied to every torrent when it changes;
+  `no_seed_default` gives each torrent added afterwards the no-seed rule.
+- `default_run_mode`: stored and validated. The core adds no logic for it. The UI reads it and picks
+  the add call (`add_torrent` or `add_stream_only_torrent`).
 
 ## Rules
 - No type from `librqbit`, `rusqlite`, `reqwest`, `axum`, or `hyper` appears in these signatures (BAB 13).

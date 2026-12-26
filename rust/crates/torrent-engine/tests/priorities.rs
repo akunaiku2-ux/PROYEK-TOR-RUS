@@ -36,6 +36,8 @@ async fn priorities_wanted_files_and_sequential_round_trip() {
         lsd: false,
         upnp: false,
         utp: false,
+        pex: true,
+        webseed_enabled: true,
         proxy: None,
         stream: None,
     })

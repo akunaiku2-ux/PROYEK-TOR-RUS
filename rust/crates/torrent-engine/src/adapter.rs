@@ -71,6 +71,10 @@ pub struct EngineConfig {
     pub upnp: bool,
     /// uTP (BEP 29) alongside TCP on the listener port. Needs `listen`.
     pub utp: bool,
+    /// Peer exchange (ut_pex, BEP 11): send PEX to peers. Needs the patched rqbit (`rust/patches/0002`).
+    pub pex: bool,
+    /// Web seeds: the torrent's own BEP 19 seeds and the HTTP fallback. Off stops both.
+    pub webseed_enabled: bool,
     /// Outbound proxy (SOCKS5 or HTTP CONNECT, BAB 9.4) for web seed fallback fetches. `None`
     /// connects directly.
     pub proxy: Option<torrent_http::Proxy>,
@@ -109,10 +113,18 @@ pub struct Engine {
     /// Proxy for web seed fallback fetches, from [`EngineConfig::proxy`].
     #[cfg_attr(not(rqbit_patched), allow(dead_code))]
     proxy: Option<torrent_http::Proxy>,
+    /// Web seeds on or off, from [`EngineConfig::webseed_enabled`].
+    webseed_enabled: bool,
     book: Arc<StreamBook>,
     stream_cfg: Option<StreamCacheConfig>,
     events: broadcast::Sender<EngineEvent>,
     next_id: AtomicU64,
+}
+
+/// Whether the fork may fetch one web seed URL: the setting must be on and the URL must pass the
+/// native guard.
+fn web_seed_allowed(enabled: bool, url: &url::Url) -> bool {
+    enabled && torrent_webseed::ssrf_guard::native_web_seed_allowed(url)
 }
 
 /// The incoming listener for `addr`. uTP shares the port: the TCP listener stays, and uTP is added
@@ -143,8 +155,9 @@ impl Engine {
         };
         // ADR-0006 / ADR-0002 revision: the fork fetches web seeds natively only from public IP
         // literals. Hostnames go through torrent-webseed, which pins the addresses it checked.
+        let webseed_on = cfg.webseed_enabled;
         let web_seed_guard: Arc<dyn Fn(&url::Url) -> bool + Send + Sync> =
-            Arc::new(|url: &url::Url| torrent_webseed::ssrf_guard::native_web_seed_allowed(url));
+            Arc::new(move |url: &url::Url| web_seed_allowed(webseed_on, url));
         opts.web_seed_filter = Some(web_seed_guard);
         if !cfg.dht {
             opts.dht = None;
@@ -153,6 +166,10 @@ impl Engine {
         opts.listen = cfg
             .listen
             .map(|addr| listener_options(addr, cfg.upnp, cfg.utp));
+        #[cfg(rqbit_patched)]
+        {
+            opts.disable_pex = !cfg.pex;
+        }
         let book = Arc::new(StreamBook::new(
             cfg.stream.is_some(),
             cfg.stream.as_ref().map_or(0, |s| s.quota_bytes),
@@ -169,6 +186,7 @@ impl Engine {
             sources: Mutex::new(HashMap::new()),
             fallbacks: Arc::new(Mutex::new(HashSet::new())),
             proxy: cfg.proxy,
+            webseed_enabled: cfg.webseed_enabled,
             book,
             stream_cfg: cfg.stream,
             events,
@@ -1084,7 +1102,7 @@ impl Engine {
     /// without it the torrent still runs on peers, so its failure is not an add failure.
     fn arm_webseed_fallback(&self, hash: &str, seeds: Vec<String>) {
         let seeds = web_sources::http_only_unique(seeds);
-        if seeds.is_empty() {
+        if seeds.is_empty() || !self.webseed_enabled {
             return;
         }
         let _ = self.start_webseed_fallback(hash, seeds);
