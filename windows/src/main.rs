@@ -78,6 +78,11 @@ fn self_check() -> i32 {
     // and writable, data dir writable, loopback bindable, engine ready.
     match EngineBridge::new(&paths.db_dir) {
         Ok(b) => {
+            // engine_ready only counts a running session, so start before reporting.
+            if let Err(e) = b.start() {
+                alirin::print_line(&format!("[fail] engine start: {e}"));
+                failures += 1;
+            }
             let r = b.report();
             if r.ok() {
                 alirin::print_line(&format!(

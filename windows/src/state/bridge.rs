@@ -65,13 +65,18 @@ impl EngineBridge {
         &self.inner.report.engine_version
     }
 
-    pub fn report(&self) -> &SelfCheckReport {
-        &self.inner.report
+    /// Live self-check: `engine_ready` only turns true once the session runs, so the
+    /// report is recomputed instead of serving the snapshot taken in `new()`.
+    pub fn report(&self) -> SelfCheckReport {
+        self.inner
+            .engine
+            .self_check()
+            .unwrap_or_else(|_| self.inner.report.as_ref().clone())
     }
 
-    /// True only when every core self-check probe passed.
+    /// True only when every core self-check probe passes right now.
     pub fn self_check_ok(&self) -> bool {
-        self.inner.report.ok()
+        self.report().ok()
     }
 
     /// Start the download/stream session (idempotent in the core).
@@ -336,7 +341,12 @@ mod tests {
         assert!(report.loopback_ok);
         assert!(report.sqlite_ok);
         assert!(report.data_dir_writable);
+        // engine_ready tracks the session: false before start, true after.
+        assert!(!report.engine_ready);
+        bridge.start().expect("session should start");
+        assert!(bridge.report().engine_ready);
         assert!(bridge.self_check_ok());
+        bridge.shutdown().expect("session should stop");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

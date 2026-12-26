@@ -253,10 +253,11 @@ impl App {
         match EngineBridge::new(&paths.db_dir) {
             Ok(bridge) => {
                 state.engine_version = bridge.version().to_string();
-                state.self_check_ok = bridge.self_check_ok();
                 match bridge.start().and_then(|()| bridge.rows()) {
                     Ok(rows) => {
                         state.torrents = rows;
+                        // Live report after start: engine_ready only counts a running session.
+                        state.self_check_ok = bridge.self_check_ok();
                         engine_bridge = Some(bridge);
                     }
                     Err(e) => {
