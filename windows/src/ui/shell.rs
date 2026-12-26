@@ -20,6 +20,8 @@ pub struct App {
     tray_rx: Option<Receiver<Message>>,
     ipc_rx: Option<Receiver<Message>>,
     tray_tooltip: String,
+    /// Live engine (M4). `None` only when the core failed to init/start at boot.
+    bridge: Option<EngineBridge>,
 }
 
 /// Pure keyboard-shortcut mapping (master §8.5), unit-tested at the bottom of
@@ -246,11 +248,22 @@ impl App {
             platform::single_instance::spawn_listener(&paths.root_dir, tx);
         }
 
-        // Engine facade (real config validation; live session arrives with core-ready at M4).
+        // Live engine (M4): real self-check, start the session, load rows from the ledger.
+        let mut engine_bridge: Option<EngineBridge> = None;
         match EngineBridge::new(&paths.db_dir) {
             Ok(bridge) => {
                 state.engine_version = bridge.version().to_string();
-                state.self_check_ok = true;
+                state.self_check_ok = bridge.self_check_ok();
+                match bridge.start().and_then(|()| bridge.rows()) {
+                    Ok(rows) => {
+                        state.torrents = rows;
+                        engine_bridge = Some(bridge);
+                    }
+                    Err(e) => {
+                        state.engine_version = format!("engine session failed: {e}");
+                        state.self_check_ok = false;
+                    }
+                }
             }
             Err(e) => {
                 state.engine_version = format!("engine unavailable: {e}");
@@ -271,6 +284,7 @@ impl App {
                 tray_rx,
                 ipc_rx,
                 tray_tooltip: String::new(),
+                bridge: engine_bridge,
             },
             Command::none(),
         )

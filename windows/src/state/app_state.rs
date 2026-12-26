@@ -136,6 +136,9 @@ pub enum TorrentState {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TorrentRow {
     pub id: u64,
+    /// Engine key: info hash (hex) for torrents, engine id for HTTP downloads.
+    /// Empty for rows that never came from the live engine (unit-test fixtures).
+    pub info_hash: String,
     pub name: String,
     pub state: TorrentState,
     pub verified_bytes: u64,
@@ -443,6 +446,10 @@ pub enum Message {
     OnboardDone,
     ClipboardDetected(String),
     PlayerLaunched(String),
+    /// Toast text produced by a finished engine operation (shell + bridge).
+    EngineNotice(String),
+    /// Rows replaced wholesale from the live engine (shell + bridge, M4).
+    RowsRefreshed(Vec<TorrentRow>),
     DismissToast,
     NoOp,
 }
@@ -537,7 +544,7 @@ impl AppState {
                 if valid {
                     // Live engine session start lands at M4 (core-ready-v1.0.0). Until then the
                     // gateway hands off to the engine; we surface a clear, non-mock status.
-                    self.toast = Some("Queued — engine session starts at core-ready (M4)".into());
+                    self.toast = Some("Adding to engine…".into());
                     self.add_dialog_open = false;
                 } else {
                     self.toast = Some("Enter a valid magnet, URL, or .torrent file".into());
@@ -862,6 +869,19 @@ impl AppState {
                 self.toast = Some(status);
                 Command::none()
             }
+            Message::EngineNotice(text) => {
+                self.toast = Some(text);
+                Command::none()
+            }
+            Message::RowsRefreshed(rows) => {
+                self.torrents = rows;
+                if let Some(selected) = self.selected_id
+                    && !self.torrents.iter().any(|t| t.id == selected)
+                {
+                    self.selected_id = None;
+                }
+                Command::none()
+            }
             Message::DismissToast => {
                 self.toast = None;
                 Command::none()
@@ -1089,6 +1109,7 @@ mod tests {
     fn sample() -> TorrentRow {
         TorrentRow {
             id: 1,
+            info_hash: "a".repeat(40),
             name: "Big Buck Bunny 2160p.mkv".into(),
             state: TorrentState::Downloading,
             verified_bytes: 1_850_000_000,

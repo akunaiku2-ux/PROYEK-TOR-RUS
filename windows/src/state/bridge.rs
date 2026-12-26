@@ -18,6 +18,15 @@ pub struct EngineBridge {
     inner: Arc<Inner>,
 }
 
+impl std::fmt::Debug for EngineBridge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EngineBridge")
+            .field("version", &self.version())
+            .field("self_check_ok", &self.self_check_ok())
+            .finish_non_exhaustive()
+    }
+}
+
 struct Inner {
     engine: TorrentEngine,
     runtime: tokio::runtime::Runtime,
