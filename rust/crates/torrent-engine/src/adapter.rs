@@ -150,9 +150,7 @@ impl Engine {
             opts.dht = None;
         }
         opts.disable_local_service_discovery = !cfg.lsd;
-        opts.listen = cfg
-            .listen
-            .map(|addr| listener_options(addr, cfg.upnp, cfg.utp));
+        opts.listen = cfg.listen.map(|addr| listener_options(addr, cfg.upnp, cfg.utp));
         let book = Arc::new(StreamBook::new(
             cfg.stream.is_some(),
             cfg.stream.as_ref().map_or(0, |s| s.quota_bytes),
