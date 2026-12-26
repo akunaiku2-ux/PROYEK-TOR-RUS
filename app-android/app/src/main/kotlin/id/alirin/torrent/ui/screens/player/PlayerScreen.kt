@@ -48,6 +48,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import id.alirin.torrent.core.SubtitleTrack
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -75,6 +77,7 @@ fun PlayerScreen(
 
     var detail by remember { mutableStateOf<id.alirin.torrent.core.TorrentDetail?>(null) }
     var streamUrl by remember { mutableStateOf<String?>(null) }
+    var subtitles by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var playing by remember { mutableStateOf(true) }
@@ -91,7 +94,11 @@ fun PlayerScreen(
 
     LaunchedEffect(streamUrl) {
         val url = streamUrl ?: return@LaunchedEffect
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
+        val item = MediaItem.Builder().setUri(Uri.parse(url))
+        if (subtitles.isNotEmpty()) {
+            item.setSubtitleConfigurations(subtitles.map { it.toMediaConfiguration() })
+        }
+        player.setMediaItem(item.build())
         player.prepare()
         player.playWhenReady = true
         player.playbackParameters = androidx.media3.common.PlaybackParameters(speed)
@@ -143,6 +150,7 @@ fun PlayerScreen(
         val session = runCatching { gateway.openStream(torrentId, fileIndex) }.getOrNull()
         if (session != null) {
             streamUrl = session.streamUrl
+            subtitles = session.subtitles
             positionMs = session.positionMs
         }
     }
@@ -309,4 +317,21 @@ fun PlayerScreen(
             }
         }
     }
+}
+
+/** MIME type for a side-loaded subtitle by URI extension, or null when unknown. */
+internal fun subtitleMimeType(uri: String): String? =
+    when (uri.substringBefore('?').substringAfterLast('.', "").lowercase()) {
+        "srt" -> MimeTypes.APPLICATION_SUBRIP
+        "vtt" -> MimeTypes.TEXT_VTT
+        "ttml", "dfxp" -> MimeTypes.APPLICATION_TTML
+        else -> null
+    }
+
+private fun SubtitleTrack.toMediaConfiguration(): MediaItem.SubtitleConfiguration {
+    val builder = MediaItem.SubtitleConfiguration.Builder(Uri.parse(uri))
+        .setLabel(label)
+        .setLanguage(language)
+    subtitleMimeType(uri)?.let { builder.setMimeType(it) }
+    return builder.build()
 }
