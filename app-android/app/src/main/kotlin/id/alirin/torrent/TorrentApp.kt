@@ -13,7 +13,7 @@ import id.alirin.torrent.work.ServiceController
 import java.util.concurrent.TimeUnit
 
 /**
- * DI init, notification channel, TLS hook point (UI-HC-13 is applied by the engine at M4)
+ * DI init, notification channel, TLS verification (UI-HC-13: WebPKI roots in the release gateway)
  * and engine boot. The gateway comes from the variant source set:
  * preview in debug builds, [id.alirin.torrent.core.UniFFITorrentGateway] in release.
  */

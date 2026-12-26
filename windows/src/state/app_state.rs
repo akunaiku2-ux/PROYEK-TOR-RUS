@@ -274,6 +274,9 @@ pub struct AppState {
     pub paths: Option<crate::state::portable::AppPaths>,
     pub onboard_page: u8,
     pub detail_tab: u8,
+    /// Live piece buckets for the selected torrent (shell + bridge); empty = synthesize
+    /// from progress in the detail panel.
+    pub selected_piece_buckets: Vec<u8>,
 }
 
 impl AppState {
@@ -450,6 +453,8 @@ pub enum Message {
     EngineNotice(String),
     /// Rows replaced wholesale from the live engine (shell + bridge, M4).
     RowsRefreshed(Vec<TorrentRow>),
+    /// Live piece buckets for the selected torrent (shell + bridge).
+    PieceMapLoaded(Vec<u8>),
     DismissToast,
     NoOp,
 }
@@ -542,8 +547,8 @@ impl AppState {
                     AddTab::Torrent => !self.add.file_path.is_empty(),
                 };
                 if valid {
-                    // Live engine session start lands at M4 (core-ready-v1.0.0). Until then the
-                    // gateway hands off to the engine; we surface a clear, non-mock status.
+                    // The shell forwards valid adds to the live engine bridge and replaces
+                    // this toast with the engine's own result (EngineNotice / RowsRefreshed).
                     self.toast = Some("Adding to engine…".into());
                     self.add_dialog_open = false;
                 } else {
@@ -552,6 +557,10 @@ impl AppState {
                 Command::none()
             }
             Message::SelectTorrent(id) => {
+                if self.selected_id != id {
+                    // Buckets belong to the previous torrent; the shell reloads them.
+                    self.selected_piece_buckets.clear();
+                }
                 self.selected_id = id;
                 if id.is_some() {
                     self.show_detail = true;
@@ -873,6 +882,10 @@ impl AppState {
                 self.toast = Some(text);
                 Command::none()
             }
+            Message::PieceMapLoaded(buckets) => {
+                self.selected_piece_buckets = buckets;
+                Command::none()
+            }
             Message::RowsRefreshed(rows) => {
                 self.torrents = rows;
                 if let Some(selected) = self.selected_id
@@ -1121,6 +1134,17 @@ mod tests {
             is_stream_only: true,
             is_http: false,
         }
+    }
+
+    #[test]
+    fn piece_map_loaded_stores_buckets_and_selection_clears() {
+        let mut s = AppState::default();
+        s.torrents.push(sample());
+        let _ = s.update(Message::SelectTorrent(Some(1)));
+        let _ = s.update(Message::PieceMapLoaded(vec![2, 1, 0]));
+        assert_eq!(s.selected_piece_buckets, vec![2, 1, 0]);
+        let _ = s.update(Message::SelectTorrent(Some(99)));
+        assert!(s.selected_piece_buckets.is_empty());
     }
 
     #[test]
