@@ -39,11 +39,11 @@ Each row lists its status as **Selesai & teruji CI** (the code is in CI and the 
 | Public 4K torrents | Perlu uji jaringan | not testable in CI |
 
 **Not implemented, by decision or by gap:**
-- UPnP port mapping (see above).
 - `default_run_mode`: stored and validated. The core applies no logic: the UI chooses between
   `add_torrent` and `add_stream_only_torrent` and reads this value for its default.
-- Applied in `088b3ab` (CI-confirmed): `enable_pex` through patch `rust/patches/0002` to the pinned
-  rqbit fork, `webseed_enabled`, `global_max_ul_bps`, `no_seed_default`. See
+- Applied, not listed as gaps: `enable_lsd`, `enable_upnp`, `enable_utp` (`75d12b7`), and
+  `enable_pex` through patch `rust/patches/0002` to the pinned rqbit fork, `webseed_enabled`,
+  `global_max_ul_bps`, `no_seed_default` (`088b3ab`, CI-confirmed). See
   `docs/contracts/core-api-spec.md`.
 - `TlsMode::PlatformVerifier`: refused.
 - The FFI does not export the peers, web seeds, or speed history fields of `TorrentDetailRecord`
