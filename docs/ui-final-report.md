@@ -154,10 +154,11 @@ Sisa gap sisi core (dicatat untuk AGENT-CORE, bukan blocker UI): export HTTP dow
 di `torrent-ffi` (Windows mengonsumsinya langsung in-process; Android `addHttpUrl` gagal jujur
 dengan `EngineOfflineException` sampai diekspor), peers/web seeds/speed history belum diekspor
 pada detail sehingga daftar peer kosong dan kecepatan per-torrent 0 secara jujur. Catatan
-perilaku core (Status Board 2026-12-26): sebagian setting hanya disimpan/divalidasi core dan
-belum diterapkan engine — `enable_pex`, `global_max_ul_bps`, `no_seed_default`,
-`webseed_enabled`, `default_run_mode` — sedangkan `enable_lsd`/`enable_upnp`/`enable_utp` sudah
-diterapkan. UI tetap mengirim nilai sesuai layar Settings; tidak ada perubahan perilaku UI.
+perilaku core (Status Board + PR #44 core, 2026-12-26): `enable_pex` (patch fork),
+`webseed_enabled`, `global_max_ul_bps`, `no_seed_default`, `enable_lsd`/`enable_upnp`/
+`enable_utp` sudah diterapkan engine; tersisa `default_run_mode` yang hanya disimpan/
+divalidasi core (UI memilih jalur add/stream dari nilai ini). UI mengirim nilai sesuai
+layar Settings di semua kunci tersebut.
 
 ## Lampiran D. Verifikasi §12 (test/performa) & koordinasi
 
@@ -183,5 +184,5 @@ diterapkan. UI tetap mengirim nilai sesuai layar Settings; tidak ada perubahan p
 - Koordinasi: Status Board issue #2 (komentar `7981866731`, `7986506941`, `8061213340`,
   `8066751882`); handoff issue #10 selesai di sisi UI; `core-ready-v1.0.0` terbit (PR #16),
   M4 penuh selesai (PR #35), dan rilis joint `v1.0.0` terbit (run `51930516068`) setelah
-  AGENT-CORE menyatakan kesiapan di Status Board. Sisa pekerjaan UI: UAT perangkat fisik
-  (`docs/uat-checklist.md`) oleh manusia.
+  AGENT-CORE menyatakan kesiapan di Status Board. UAT perangkat fisik (`docs/uat-checklist.md`)
+  di-skip atas keputusan pemilik proyek (2026-12-26); penerimaan bertumpu pada bukti CI.
