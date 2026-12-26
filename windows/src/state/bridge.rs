@@ -11,7 +11,7 @@ use torrent_core::{
     CoreConfig, HttpDownloadRequest, SelfCheckReport, TlsMode, TorrentEngine, TorrentSummary,
 };
 
-use crate::state::app_state::{TorrentRow, TorrentState};
+use crate::state::app_state::{FilePriority, TorrentRow, TorrentState};
 
 #[derive(Clone)]
 pub struct EngineBridge {
@@ -246,6 +246,29 @@ impl EngineBridge {
         }
     }
 
+    /// Set one file's download priority in the engine session. The UI-only `Low`
+    /// degrades to `Normal` (the core has three priorities; per-session state).
+    pub fn set_file_priority(
+        &self,
+        info_hash: &str,
+        file_index: u32,
+        priority: FilePriority,
+    ) -> Result<(), String> {
+        let core_priority = match priority {
+            FilePriority::Skip => torrent_core::FilePriority::Skip,
+            FilePriority::High => torrent_core::FilePriority::High,
+            FilePriority::Normal | FilePriority::Low => torrent_core::FilePriority::Normal,
+        };
+        self.inner
+            .runtime
+            .block_on(
+                self.inner
+                    .engine
+                    .set_file_priority(info_hash, file_index, core_priority),
+            )
+            .map_err(|e| e.to_string())
+    }
+
     /// Re-announce one torrent's trackers now (the core re-adds it with files kept).
     pub fn force_reannounce(&self, info_hash: &str) -> Result<(), String> {
         self.inner
@@ -399,6 +422,19 @@ mod tests {
         bridge.start().expect("session should start");
         let rows = bridge.rows().expect("rows should list");
         assert!(rows.is_empty());
+        bridge.shutdown().expect("session should stop");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bridge_file_priority_unknown_id_errors() {
+        let dir = temp_dir("prio");
+        let bridge = EngineBridge::new(&dir).expect("engine should init");
+        bridge.start().expect("session should start");
+        let err = bridge
+            .set_file_priority(&"00".repeat(20), 0, FilePriority::High)
+            .expect_err("unknown torrent must error");
+        assert!(!err.is_empty());
         bridge.shutdown().expect("session should stop");
         let _ = std::fs::remove_dir_all(&dir);
     }

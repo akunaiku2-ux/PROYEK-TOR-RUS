@@ -223,6 +223,15 @@ fn engine_command(
                 b.set_global_limits(dl, ul)
             }))
         }
+        Message::SetFilePriority(id, index, priority) => {
+            let hash = row_hash(*id)?;
+            let bridge = bridge.clone()?;
+            let index = *index as u32;
+            let priority = *priority;
+            Some(bridge_op_command(bridge, move |b| {
+                b.set_file_priority(&hash, index, priority)
+            }))
+        }
         Message::SelectTorrent(Some(id)) => {
             let hash = row_hash(*id)?;
             let bridge = bridge.clone()?;
