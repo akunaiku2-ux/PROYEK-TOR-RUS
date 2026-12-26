@@ -51,6 +51,9 @@ async fn no_seed_stops_seeding_and_supervision_flushes_ledger() {
             mse: MseMode::Enabled,
             listen: Some(std::net::SocketAddr::from(([127, 0, 0, 1], free_port()))),
             dht: false,
+            lsd: false,
+            upnp: false,
+            utp: false,
             proxy: None,
             stream: None,
         })

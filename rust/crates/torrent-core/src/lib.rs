@@ -326,8 +326,9 @@ impl TorrentEngine {
     }
 
     /// Starts the download session under `data_dir/downloads`. Calling it again while a session
-    /// runs does nothing. The settings `enable_dht`, `listen_port` and `mse_mode` are read here,
-    /// so a change applies at the next start. `listen_port` `0` means no incoming listener.
+    /// runs does nothing. The settings `enable_dht`, `enable_lsd`, `enable_upnp`, `enable_utp`,
+    /// `listen_port` and `mse_mode` are read here, so a change applies at the next start.
+    /// `listen_port` `0` means no incoming listener.
     pub async fn start(&self) -> Result<(), TorrentCoreError> {
         if locked(&self.session)?.is_some() {
             return Ok(());
@@ -337,6 +338,9 @@ impl TorrentEngine {
         let mse = settings::mse_mode(&self.db)?;
         let proxy = self.active_proxy()?;
         let dht = settings::bool_setting(&self.db, "enable_dht")?;
+        let lsd = settings::bool_setting(&self.db, "enable_lsd")?;
+        let upnp = settings::bool_setting(&self.db, "enable_upnp")?;
+        let utp = settings::bool_setting(&self.db, "enable_utp")?;
         let listen = self.listen_addr()?;
         let quota = settings::int_setting(&self.db, "stream_cache_quota_bytes")?;
         let stream = StreamCacheConfig {
@@ -349,6 +353,9 @@ impl TorrentEngine {
             mse,
             listen,
             dht,
+            lsd,
+            upnp,
+            utp,
             proxy,
             stream: Some(stream),
         })

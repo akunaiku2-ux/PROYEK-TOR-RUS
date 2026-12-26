@@ -153,6 +153,9 @@ async fn engine_completes_a_torrent_from_its_url_list_web_seed() {
         mse: MseMode::Enabled,
         listen: Some(listen),
         dht: false,
+        lsd: false,
+        upnp: false,
+        utp: false,
         proxy: None,
         stream: None,
     })

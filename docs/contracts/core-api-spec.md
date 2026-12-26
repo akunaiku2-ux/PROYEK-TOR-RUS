@@ -86,9 +86,10 @@ The session and library surface is now live. All calls are additive; no M0 name 
 - Platform (`torrent-ffi`): `add_torrent_from_fd(fd)` reads a detached `.torrent` descriptor (10 MiB cap).
   The event listener is held weakly by the forwarding task and released by `shutdown`; see
   `uniffi-contract.md`.
-- Not yet applied by the engine: `enable_pex`, `enable_lsd`, `enable_upnp`, `enable_utp`,
-  `global_max_ul_bps`, `no_seed_default`, `webseed_enabled`, `default_run_mode`. They are stored
-  and validated, so the UI can show them.
+- Applied at session start (`start`, CI-confirmed on `75d12b7`): `enable_lsd`, `enable_upnp`,
+  `enable_utp`. UPnP and uTP take effect only when `listen_port` is non-zero.
+- Not yet applied by the engine: `enable_pex`, `global_max_ul_bps`, `no_seed_default`,
+  `webseed_enabled`, `default_run_mode`. They are stored and validated, so the UI can show them.
 
 ## Rules
 - No type from `librqbit`, `rusqlite`, `reqwest`, `axum`, or `hyper` appears in these signatures (BAB 13).

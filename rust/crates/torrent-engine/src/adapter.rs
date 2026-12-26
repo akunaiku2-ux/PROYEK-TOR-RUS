@@ -63,8 +63,14 @@ pub struct EngineConfig {
     pub mse: MseMode,
     /// TCP listen address for incoming peers. `None` means outgoing connections only.
     pub listen: Option<SocketAddr>,
-    /// DHT and local service discovery. Off keeps a session hermetic (tests, LAN-only use).
+    /// DHT. Off keeps a session hermetic (tests, LAN-only use).
     pub dht: bool,
+    /// Local service discovery (LSD, BEP 14), independent of DHT.
+    pub lsd: bool,
+    /// UPnP port mapping for the TCP listener. Needs `listen`.
+    pub upnp: bool,
+    /// uTP (BEP 29) alongside TCP on the listener port. Needs `listen`.
+    pub utp: bool,
     /// Outbound proxy (SOCKS5 or HTTP CONNECT, BAB 9.4) for web seed fallback fetches. `None`
     /// connects directly.
     pub proxy: Option<torrent_http::Proxy>,
@@ -109,6 +115,26 @@ pub struct Engine {
     next_id: AtomicU64,
 }
 
+/// The incoming listener for `addr`. uTP shares the port: the TCP listener stays, and uTP is added
+/// with its default socket options. Without `utp` the listener is TCP only, as before. The uTP
+/// bind is not required, so a failed UDP bind falls back to TCP.
+pub(crate) fn listener_options(addr: SocketAddr, upnp: bool, utp: bool) -> ListenerOptions {
+    ListenerOptions {
+        mode: if utp {
+            ListenerMode::TcpAndUtp
+        } else {
+            ListenerMode::TcpOnly
+        },
+        listen_addr: addr,
+        enable_upnp_port_forwarding: upnp,
+        utp_opts: utp.then(Default::default),
+        announce_port: None,
+        ipv4_only: addr.is_ipv4(),
+        max_pending_incoming_handshake_checks: 256,
+        require_utp: false,
+    }
+}
+
 impl Engine {
     pub async fn start(cfg: EngineConfig) -> Result<Self> {
         let mut opts = SessionOptions {
@@ -122,20 +148,11 @@ impl Engine {
         opts.web_seed_filter = Some(web_seed_guard);
         if !cfg.dht {
             opts.dht = None;
-            opts.disable_local_service_discovery = true;
         }
-        if let Some(addr) = cfg.listen {
-            opts.listen = Some(ListenerOptions {
-                mode: ListenerMode::TcpOnly,
-                listen_addr: addr,
-                enable_upnp_port_forwarding: false,
-                utp_opts: None,
-                announce_port: None,
-                ipv4_only: addr.is_ipv4(),
-                max_pending_incoming_handshake_checks: 256,
-                require_utp: false,
-            });
-        }
+        opts.disable_local_service_discovery = !cfg.lsd;
+        opts.listen = cfg
+            .listen
+            .map(|addr| listener_options(addr, cfg.upnp, cfg.utp));
         let book = Arc::new(StreamBook::new(
             cfg.stream.is_some(),
             cfg.stream.as_ref().map_or(0, |s| s.quota_bytes),
@@ -1150,4 +1167,32 @@ fn unpatched() -> EngineError {
 
 fn poisoned() -> EngineError {
     EngineError::Engine("engine state lock poisoned".to_owned())
+}
+
+#[cfg(test)]
+mod listener_tests {
+    use super::*;
+
+    #[test]
+    fn tcp_only_listener_is_the_default_mapping() {
+        let addr: SocketAddr = "0.0.0.0:6881".parse().unwrap();
+        let opts = listener_options(addr, false, false);
+        assert!(matches!(opts.mode, ListenerMode::TcpOnly));
+        assert!(!opts.enable_upnp_port_forwarding);
+        assert!(opts.utp_opts.is_none());
+        assert!(!opts.require_utp);
+    }
+
+    #[test]
+    fn utp_adds_the_udp_socket_and_upnp_follows_its_setting() {
+        let addr: SocketAddr = "0.0.0.0:6881".parse().unwrap();
+        let opts = listener_options(addr, true, true);
+        assert!(matches!(opts.mode, ListenerMode::TcpAndUtp));
+        assert!(opts.enable_upnp_port_forwarding);
+        assert!(opts.utp_opts.is_some());
+        assert!(
+            !opts.require_utp,
+            "a failed uTP bind must not stop the listener"
+        );
+    }
 }
