@@ -8,6 +8,7 @@
 
 pub mod cooldown;
 pub mod error;
+pub mod feed;
 pub mod fetch;
 pub mod layout;
 pub mod metainfo;

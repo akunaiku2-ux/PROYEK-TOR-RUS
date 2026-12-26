@@ -5,8 +5,12 @@
 //!   checksum in `schema_migrations`. A changed checksum is an error, never a silent re-apply.
 //! * Refuses to run on SQLite older than 3.54.1 (RUSTSEC-2026-0459).
 
+pub mod catalog;
+pub mod downloads;
 mod migrate;
 pub mod repo;
+pub mod rss;
+pub mod settings;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -17,6 +21,16 @@ pub use migrate::{MIGRATIONS, Migration, MigrationReport, checksum_sha256};
 
 /// Minimum SQLite library version (as an integer, `3.54.1` -> `3054001`).
 pub const MIN_SQLITE_VERSION_NUMBER: i32 = 3_054_001;
+
+/// Version string of the linked SQLite library, for diagnostics.
+pub fn linked_sqlite_version() -> &'static str {
+    rusqlite::version()
+}
+
+/// Whether the linked SQLite meets [`MIN_SQLITE_VERSION_NUMBER`] (RUSTSEC-2026-0459).
+pub fn linked_sqlite_ok() -> bool {
+    rusqlite::version_number() >= MIN_SQLITE_VERSION_NUMBER
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {

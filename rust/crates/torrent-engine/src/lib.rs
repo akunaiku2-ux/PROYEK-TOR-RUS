@@ -16,6 +16,7 @@ pub mod registry;
 pub mod sanitize;
 pub mod stream_book;
 pub mod supervisor;
+pub mod trackers;
 pub mod web_sources;
 #[cfg(rqbit_patched)]
 pub mod webseed_fallback;

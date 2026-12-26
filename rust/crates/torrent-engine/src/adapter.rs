@@ -256,6 +256,12 @@ impl Engine {
             AddSource::Magnet(uri) => AddTorrent::from_url(uri.clone()),
             AddSource::Bytes(bytes) => AddTorrent::from_bytes(bytes.clone()),
         };
+        let source_kind = match &source {
+            AddSource::Magnet(_) => "magnet",
+            AddSource::Bytes(_) => "torrent_file",
+        };
+        let paused = opts.paused;
+        let save_dir = opts.output_folder.clone().unwrap_or_default();
         // Network work happens here, outside every lock.
         let resp = self
             .session
@@ -291,8 +297,74 @@ impl Engine {
             .lock()
             .map_err(|_| poisoned())?
             .insert(hash.clone(), source);
+        self.record_in_ledger(&hash, source_kind, paused, save_dir)?;
         self.arm_webseed_fallback(&hash, seeds);
         Ok(hash)
+    }
+
+    /// Insert the torrent's ledger row once, when a ledger is attached. Stream entries refer to
+    /// this row (BAB 10.4), so it must exist before the first stream opens. Metadata that is not
+    /// known yet is stored as zero, and the name is the info hash until the metadata resolves.
+    fn record_in_ledger(
+        &self,
+        hash: &str,
+        source_kind: &str,
+        paused: bool,
+        save_dir: String,
+    ) -> Result<()> {
+        let Some(db) = self.book.ledger() else {
+            return Ok(());
+        };
+        let ledger_err = |e: torrent_db::DbError| EngineError::Engine(e.to_string());
+        if repo::get_torrent_by_hash(&db, hash)
+            .map_err(ledger_err)?
+            .is_some()
+        {
+            return Ok(());
+        }
+        let total = i64::try_from(self.progress(hash)?.total_bytes)
+            .map_err(|e| EngineError::Engine(e.to_string()))?;
+        let stream_only = self.book.is_stream_only(hash);
+        let state = if paused {
+            "paused"
+        } else if stream_only {
+            "streaming"
+        } else {
+            "initializing"
+        };
+        let added_at_ms =
+            i64::try_from(now_ms()).map_err(|e| EngineError::Engine(e.to_string()))?;
+        let run_mode = if stream_only {
+            "stream_only"
+        } else {
+            "download"
+        };
+        repo::insert_torrent(
+            &db,
+            &repo::NewTorrent {
+                id: format!("tor-{hash}"),
+                info_hash_hex: hash.to_owned(),
+                name: hash.to_owned(),
+                source_kind: source_kind.to_owned(),
+                save_dir,
+                run_mode: run_mode.to_owned(),
+                state: state.to_owned(),
+                total_bytes: total,
+                selected_bytes: total,
+                piece_count: 0,
+                piece_length_bytes: 0,
+                added_at_ms,
+            },
+        )
+        .map_err(ledger_err)
+    }
+
+    /// Info hashes of every torrent the session holds, in no particular order.
+    pub fn info_hashes(&self) -> Vec<String> {
+        match self.handles.lock() {
+            Ok(handles) => handles.keys().cloned().collect(),
+            Err(_) => Vec::new(),
+        }
     }
 
     fn handle(&self, hash: &str) -> Result<Arc<ManagedTorrent>> {
@@ -369,6 +441,78 @@ impl Engine {
             download_bps: bytes_per_sec.and_then(NonZeroU32::new),
         });
         Ok(())
+    }
+
+    /// Download and upload caps together, bytes per second. `None` means no cap. The engine
+    /// replaces both caps at once, so the caller passes the current value of each.
+    pub fn set_speed_limits(&self, hash: &str, dl: Option<u32>, ul: Option<u32>) -> Result<()> {
+        let h = self.handle(hash)?;
+        h.set_ratelimits(LimitsConfig {
+            upload_bps: ul.and_then(NonZeroU32::new),
+            download_bps: dl.and_then(NonZeroU32::new),
+        });
+        Ok(())
+    }
+
+    /// Name-and-length list of every file of a torrent, in torrent order. Fails while the
+    /// metadata of a magnet link is still unresolved.
+    pub fn files(&self, hash: &str) -> Result<Vec<(String, u64)>> {
+        let handle = self.handle(hash)?;
+        let files = handle
+            .with_metadata(|m| {
+                m.file_infos
+                    .iter()
+                    .map(|f| (f.relative_filename.to_string_lossy().into_owned(), f.len))
+                    .collect::<Vec<_>>()
+            })
+            .map_err(|_| EngineError::NotResolved(hash.to_owned()))?;
+        Ok(files)
+    }
+
+    /// First and last piece (inclusive) that hold the bytes of one file. Needs resolved metadata.
+    pub fn file_piece_range(&self, hash: &str, file_index: usize) -> Result<(usize, usize)> {
+        let handle = self.handle(hash)?;
+        let found = handle
+            .with_metadata(|m| {
+                let info = m.info.info();
+                let piece_len = u64::from(info.piece_length).max(1);
+                let raw: &[u8] = info.pieces.as_ref();
+                let total = u64::try_from(raw.len() / 20).unwrap_or(u64::MAX);
+                m.file_infos.get(file_index).map(|f| {
+                    let first = f.offset_in_torrent / piece_len;
+                    let last = (f.offset_in_torrent + f.len.max(1) - 1) / piece_len;
+                    (first, last.min(total.saturating_sub(1)))
+                })
+            })
+            .map_err(|_| EngineError::NotResolved(hash.to_owned()))?;
+        let (first, last) =
+            found.ok_or_else(|| EngineError::Engine(format!("no file {file_index}")))?;
+        let to_index = |v: u64| usize::try_from(v).unwrap_or(usize::MAX);
+        Ok((to_index(first), to_index(last)))
+    }
+
+    /// Removes a torrent and adds it again from the same source, keeping its files. The engine
+    /// checks the files on disk and announces again. The paused state is kept.
+    pub async fn readd(&self, hash: &str) -> Result<String> {
+        let source = self
+            .sources
+            .lock()
+            .map_err(|_| poisoned())?
+            .get(hash)
+            .cloned()
+            .ok_or_else(|| EngineError::Unknown(hash.to_owned()))?;
+        let was_paused = self.is_paused(hash)?;
+        self.remove(hash, false).await?;
+        let opts = AddTorrentOptions {
+            paused: true,
+            overwrite: true,
+            ..Default::default()
+        };
+        let new_hash = self.add(source, opts, Vec::new()).await?;
+        if !was_paused {
+            self.unpause(&new_hash).await?;
+        }
+        Ok(new_hash)
     }
 
     /// Wait until the torrent's initial check has finished. The engine refuses file selection
@@ -460,6 +604,17 @@ impl Engine {
         Ok(new_hash)
     }
 
+    /// Trackers named by the torrent's own source: a magnet's `tr=` or a `.torrent`'s announce
+    /// list. Edits made later are kept by the facade, not here.
+    pub fn source_trackers(&self, hash: &str) -> Result<Vec<String>> {
+        let guard = self.sources.lock().map_err(|_| poisoned())?;
+        match guard.get(hash) {
+            Some(AddSource::Magnet(uri)) => Ok(crate::trackers::magnet_trackers(uri)),
+            Some(AddSource::Bytes(bytes)) => Ok(crate::trackers::torrent_trackers(bytes)),
+            None => Err(EngineError::Unknown(hash.to_owned())),
+        }
+    }
+
     /// Remove a torrent from the session. Refuses when metadata is unresolved (see
     /// [`EngineError::NotResolved`]). Files are kept when `delete_files` is false.
     pub async fn remove(&self, hash: &str, delete_files: bool) -> Result<()> {
@@ -529,6 +684,25 @@ impl Engine {
     /// Open file `file_index` of a torrent as a stream source. Waits for the initial check, so
     /// cached pieces are trusted only after they were verified. While the source lives, the file
     /// is warmed up (BAB 10.3). Dropping the last source of a torrent restores its priorities.
+    /// Name (last path component) and length of one file of a torrent. Metadata of a magnet
+    /// link that is still resolving gives `NotResolved`.
+    pub fn file_info(&self, hash: &str, file_index: usize) -> Result<(String, u64)> {
+        let handle = self.handle(hash)?;
+        let found = handle
+            .with_metadata(|m| {
+                m.file_infos.get(file_index).map(|f| {
+                    let name = f
+                        .relative_filename
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    (name, f.len)
+                })
+            })
+            .map_err(|_| EngineError::NotResolved(hash.to_owned()))?;
+        found.ok_or_else(|| EngineError::Engine(format!("no file {file_index}")))
+    }
+
     pub async fn open_file_source(
         &self,
         hash: &str,
@@ -597,9 +771,13 @@ impl Engine {
             output_folder: Some(folder.to_string_lossy().into_owned()),
             ..Default::default()
         };
-        let hash = self.add(AddSource::Bytes(bytes), opts, Vec::new()).await?;
+        // Marked before the add, so the ledger row is written as stream-only.
         self.book.mark_stream_only(&hash);
-        Ok(hash)
+        let added = self.add(AddSource::Bytes(bytes), opts, Vec::new()).await;
+        if added.is_err() {
+            self.book.unmark_stream_only(&hash);
+        }
+        added
     }
 
     /// Load the cache index from the ledger after a restart (BAB 10.4). Entries whose file still
@@ -671,7 +849,32 @@ impl Engine {
     /// above the quota (BAB 10.4). Files with an open stream are never removed. Each removed
     /// torrent leaves the session, the disk, and the ledger, and its cache rows go with it.
     /// Returns the info hashes of the removed torrents.
+    /// Verified bytes held by the stream cache. Zero when the cache is off.
+    pub fn stream_cache_used_bytes(&self) -> u64 {
+        self.book
+            .budget()
+            .map(|budget| lock_budget(budget).used_bytes())
+            .unwrap_or(0)
+    }
+
     pub async fn sweep_stream_cache(&self) -> Result<Vec<String>> {
+        self.sweep(false).await
+    }
+
+    /// Changes the stream cache quota of the running session. The next sweep applies it.
+    pub fn set_stream_quota(&self, bytes: u64) {
+        if let Some(budget) = self.book.budget() {
+            lock_budget(budget).set_quota(bytes);
+        }
+    }
+
+    /// Removes every stream-only file that no stream uses and no pin keeps. A torrent with a
+    /// pinned or open file keeps all its files. Returns the torrents removed.
+    pub async fn clear_stream_cache(&self) -> Result<Vec<String>> {
+        self.sweep(true).await
+    }
+
+    async fn sweep(&self, clear_all: bool) -> Result<Vec<String>> {
         let (Some(budget), Some(cfg)) = (self.book.budget(), self.stream_cfg.as_ref()) else {
             return Ok(Vec::new());
         };
@@ -695,9 +898,22 @@ impl Engine {
         let now = now_ms();
         let victims: Vec<String> = {
             let b = lock_budget(budget);
-            let mut victims = b.due_deletions(now, clamp_grace(cfg.grace_secs));
-            victims.extend(b.eviction_plan());
-            victims
+            if clear_all {
+                let kept: HashSet<String> = b
+                    .entries()
+                    .filter(|e| e.keep_pinned || e.active_handles > 0)
+                    .map(|e| e.torrent_id.clone())
+                    .collect();
+                b.entries()
+                    .filter(|e| e.mode.auto_delete_on_close())
+                    .filter(|e| !kept.contains(&e.torrent_id))
+                    .map(|e| e.id.clone())
+                    .collect()
+            } else {
+                let mut victims = b.due_deletions(now, clamp_grace(cfg.grace_secs));
+                victims.extend(b.eviction_plan());
+                victims
+            }
         };
         let mut torrents: Vec<String> = {
             let b = lock_budget(budget);

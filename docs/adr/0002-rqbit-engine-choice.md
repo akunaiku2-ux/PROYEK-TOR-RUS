@@ -152,9 +152,10 @@ Supersedes the "pending" statements above where they differ.
 - **Not covered by a test.** The engine-level path (add, then fallback fetch) needs a real
   torrent with `url-list` and a loopback web seed. The SSRF guard blocks that in production
   builds, so it is checked only by the parts above and the CI build.
-- **Build flag.** `rust/.cargo/config.toml` sets `ALIRIN_RQBIT_PATCHED=1`, and `build.rs` enables
-  `cfg(rqbit_patched)` only when that flag is set and the patched tree exists. The flag applies only
-  to builds run inside `rust/`, because the flag comes from that directory's Cargo config.
+- **Build gate.** `build.rs` enables `cfg(rqbit_patched)` when the patched tree exists (its sentinel
+  file contains `store_verified_piece`). No environment flag is needed. Both `rust/` and `windows/`
+  point their `[patch]` table at the same tree, so both build the patched path after
+  `scripts/prepare-rqbit.sh` runs. The earlier `ALIRIN_RQBIT_PATCHED` flag was removed (handoff #10).
   Reason: `windows/` has the patched tree on disk after `ci-windows.yml` runs `prepare-rqbit.sh`
   (AGENT-UI, main commit `2d8a941`). But `windows/Cargo.lock` links the unpatched git librqbit.
   With the flag alone the Windows build failed to compile the patched path.

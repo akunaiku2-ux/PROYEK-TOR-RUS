@@ -19,5 +19,5 @@ pub mod server;
 pub mod subtitles;
 pub mod token;
 
-pub use server::{ServerError, StreamServer};
+pub use server::{ServerError, StreamServer, token_from_url};
 pub use subtitles::SubtitleFile;

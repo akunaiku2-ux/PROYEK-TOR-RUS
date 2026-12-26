@@ -81,6 +81,11 @@ impl CacheBudget {
         self.quota_bytes
     }
 
+    /// Changes the disk quota. The next sweep applies it.
+    pub fn set_quota(&mut self, quota_bytes: u64) {
+        self.quota_bytes = quota_bytes;
+    }
+
     /// Look up an entry.
     pub fn get(&self, id: &str) -> Option<&Entry> {
         self.entries.get(id)
@@ -196,6 +201,14 @@ impl CacheBudget {
     /// Every entry, in no particular order.
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {
         self.entries.values()
+    }
+
+    /// Verified bytes of every entry together.
+    pub fn used_bytes(&self) -> u64 {
+        self.entries
+            .values()
+            .map(|e| e.bytes)
+            .fold(0_u64, u64::saturating_add)
     }
 
     /// Forget an entry after its files were removed. Returns the removed entry.

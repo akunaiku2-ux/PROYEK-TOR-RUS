@@ -6699,8 +6699,16 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 name = "torrent-core"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "thiserror 2.0.24",
+ "tokio",
+ "torrent-db",
+ "torrent-diag",
  "torrent-engine",
+ "torrent-http",
+ "torrent-rss",
+ "torrent-stream",
+ "torrent-webseed",
 ]
 
 [[package]]
@@ -6711,6 +6719,15 @@ dependencies = [
  "rusqlite",
  "sha2",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "torrent-diag"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "tokio",
+ "torrent-http",
 ]
 
 [[package]]
@@ -6740,6 +6757,14 @@ dependencies = [
  "tokio-rustls",
  "url",
  "webpki-roots",
+]
+
+[[package]]
+name = "torrent-rss"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "thiserror 2.0.24",
 ]
 
 [[package]]

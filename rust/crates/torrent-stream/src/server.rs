@@ -672,3 +672,27 @@ async fn read_piece_file(file: &PieceFile) -> io::Result<Vec<u8>> {
     }
     Ok(out)
 }
+
+/// The token of a grant URL (`http://host:port/<token>/<name>`): the first path segment.
+pub fn token_from_url(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("http://")?;
+    let path = rest.split_once('/')?.1;
+    let token = path.split('/').next()?;
+    (!token.is_empty()).then_some(token)
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::token_from_url;
+
+    #[test]
+    fn token_is_the_first_path_segment() {
+        assert_eq!(
+            token_from_url("http://127.0.0.1:8080/abc123/movie.mkv"),
+            Some("abc123")
+        );
+        assert_eq!(token_from_url("http://127.0.0.1:8080/"), None);
+        assert_eq!(token_from_url("https://127.0.0.1:8080/abc"), None);
+        assert_eq!(token_from_url("not a url"), None);
+    }
+}

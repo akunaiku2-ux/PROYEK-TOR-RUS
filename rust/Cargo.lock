@@ -3360,8 +3360,16 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 name = "torrent-core"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "thiserror 2.0.21",
+ "tokio",
+ "torrent-db",
+ "torrent-diag",
  "torrent-engine",
+ "torrent-http",
+ "torrent-rss",
+ "torrent-stream",
+ "torrent-webseed",
 ]
 
 [[package]]
@@ -3379,6 +3387,8 @@ name = "torrent-diag"
 version = "0.1.0"
 dependencies = [
  "regex",
+ "tokio",
+ "torrent-http",
 ]
 
 [[package]]
@@ -3386,10 +3396,12 @@ name = "torrent-engine"
 version = "0.1.0"
 dependencies = [
  "librqbit",
+ "sha1",
  "sha2",
  "thiserror 2.0.21",
  "tokio",
  "torrent-db",
+ "torrent-engine",
  "torrent-http",
  "torrent-stream",
  "torrent-webseed",
@@ -3400,6 +3412,7 @@ dependencies = [
 name = "torrent-ffi"
 version = "0.1.0"
 dependencies = [
+ "tokio",
  "torrent-core",
  "uniffi",
 ]

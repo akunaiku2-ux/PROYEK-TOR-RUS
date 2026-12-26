@@ -1,7 +1,0 @@
-# The rust/ workspace links the patched rqbit source through the [patch] table in Cargo.toml.
-# This flag tells torrent-engine's build.rs that the patched path is in use (ADR-0002, M2).
-# Cargo applies [env] only to builds run from inside rust/. The windows/ workspace is outside
-# this directory, so it does not get the flag. Its librqbit is the unpatched git source, and it
-# keeps the stub path until AGENT-UI adds the same [patch] to windows/Cargo.toml (handoff #10).
-[env]
-ALIRIN_RQBIT_PATCHED = "1"
