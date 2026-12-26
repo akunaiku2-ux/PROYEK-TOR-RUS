@@ -3,6 +3,10 @@
 Skrip uji penerimaan pengguna (UAT) untuk verifikasi rilis `v1.0.0` — syarat penerimaan master
 ("UAT penuh"). Jalankan berurutan; centang tiap poin. Waktu ±15 menit.
 
+> Status: **di-skip atas keputusan pemilik proyek (2026-12-26)** — tidak dijalankan.
+> Verifikasi penerimaan bertumpu pada CI hijau (unit test kedua platform, smoke `--self-check`,
+> assert isi ZIP §9.2, 16 KB ELF, APK arm64-only, signing marker) sebagai gantinya.
+
 ## A. Android (APK arm64-v8a)
 
 | # | Langkah | Hasil yang diharapkan | ✓ |
