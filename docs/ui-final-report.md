@@ -115,7 +115,7 @@ berbeda. Semuanya tercakup pada skrip **`docs/uat-checklist.md`** (dijalankan sa
 | M7 prep | `workflow_call` dua CI + rantai rilis terverifikasi dry-run | ✅ | PR #14, #23, run `51754117095` |
 | Handoff #10 | prepare-rqbit CI, tabel patch windows, lock bot | ✅ | PR #15 |
 | §15.2 kepatuhan | Laporan format wajib, checklist BAB 13, UAT checklist, §12 test/perf | ✅ | PR #22–#26 |
-| **M4 penuh** | TLS init hook (UI-HC-13), surface gateway penuh, preview off, Windows live | ⏳ | menunggu `core-ready-v1.0.0` |
+| **M4 penuh** | TLS init hook (UI-HC-13), surface gateway penuh, preview off (release), Windows live | ✅ | PR #35 (merge `f330917`); `build-android-arm64` + `build-windows-portable` + clippy/fmt/test hijau di `962dc95` |
 | **M7 eksekusi** | Tag `v1.0.0`, verifikasi GitHub Release, laporan final | ⏳ | koordinasi Status Board |
 
 ## Lampiran B. Arsitektur integrasi & signing
@@ -132,16 +132,25 @@ Signing: 4 secrets (`ANDROID_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
 → CI decode ke `RELEASE_STORE_FILE` → `assembleRelease` signed; fallback `app-debug.apk` bila
 secrets dihapus. Marker `signing-status-<status>` terbit setiap build.
 
-## Lampiran C. Peta eksekusi M4 (menunggu `core-ready-v1.0.0`)
+## Lampiran C. Eksekusi M4 penuh (selesai di PR #35)
 
-Dirinci di versi sebelumnya — ringkas: `TorrentEngine.new(CoreConfig{data_dir, tls:
-TlsMode::WebpkiRoots})` (kait TLS UI-HC-13 eksplisit), wire seluruh surface (torrents, streams,
-HTTP downloads, trackers, settings, proxy, playback, RSS, storage, logs, events), matikan preview,
-Windows live via `EngineBridge` (pegang handle + `start()` + perluas panggilan), keputusan pemetaan
-(LOW→Normal, playback via `continue_watching`, global limits via settings, RSS upsert = add+enable,
-peers kosong sampai diekspor). Nol impor `uniffi` di luar paket `core` (teraudit). Belum diekspor
-core: `clear_cache_category` **sudah diekspor** (branch PR #16 @ `b305fe9` — menunggu tag
-`core-ready-v1.0.0`) + field peers/web seeds/speed history pada detail.
+`core-ready-v1.0.0` terbit via PR #16 (merge `b69e666`), lalu M4 penuh dieksekusi di PR #35:
+`TorrentEngine(CoreConfig{data_dir = filesDir/torrent-core, tls: TlsMode::WEBPKI_ROOTS})`
+(kait TLS UI-HC-13 eksplisit), listener event ke `EngineState` ticks, seluruh surface gateway
+disambungkan (torrents, streams loopback + URL eksternal bertoken, trackers, settings via
+`get/set_setting_json`, playback via `continue_watching` + `save_playback` dengan mediaKey
+`<infohash>:<fileIndex>`, RSS add/enable/poll, storage breakdown + clear, diagnostics, logs
+termasking). Windows live via `EngineBridge` yang memegang engine + runtime sendiri: self-check
+core nyata (laporan live pasca-`start()` — `engine_ready` hanya true saat sesi jalan), sesi
+dimulai saat boot, baris UI dimuat dari ledger engine, aksi add/pause/resume/remove/keep/play
+dijalankan di worker blocking lalu baris disegarkan dari engine; player eksternal menerima URL
+loopback asli dari `open_external_stream` (URL placeholder `:0` dihapus). Keputusan pemetaan
+(LOW ke Normal karena FFI hanya 3 prioritas, global limits via setting `global_max_*_bps`, RSS
+upsert = add baru atau toggle enabled). Nol impor `uniffi` di luar paket `core` (teraudit).
+Sisa gap sisi core (dicatat untuk AGENT-CORE, bukan blocker UI): export HTTP downloads belum ada
+di `torrent-ffi` (Windows mengonsumsinya langsung in-process; Android `addHttpUrl` gagal jujur
+dengan `EngineOfflineException` sampai diekspor), peers/web seeds/speed history belum diekspor
+pada detail sehingga daftar peer kosong dan kecepatan per-torrent 0 secara jujur.
 
 ## Lampiran D. Verifikasi §12 (test/performa) & koordinasi
 
@@ -150,7 +159,7 @@ core: `clear_cache_category` **sudah diekspor** (branch PR #16 @ `b305fe9` — m
   ErrorLocalizer (semua varian → kode + string EN/ID valid), PieceMapDecoder (panjang 0/1/4/5/1024),
   ExternalPlayerLauncher (loopback + urutan fallback VLC→MPV→MX→chooser), i18n parity (key +
   placeholder `%s`/`%1$d`).
-- §12.2 Windows unit tests: portable (3 skenario), i18n exhaustive (129 key), clipboard (magnet
+- §12.2 Windows unit tests: portable (3 skenario), i18n exhaustive (130 key), clipboard (magnet
   v1/v2, HTTP/HTTPS, tolak `javascript:`/`file:`), reducer murni (select/filter/**sort**,
   shortcut Space/Del/Esc/**Ctrl+F→fokus search**, **banner error/no-peers** `AppState::banner()`,
   Keep transition), format parity tnum-ready. Sort tampil sebagai tombol siklus di bar filter
@@ -164,5 +173,6 @@ core: `clear_cache_category` **sudah diekspor** (branch PR #16 @ `b305fe9` — m
 - §12.3: `@Immutable` seluruh model UI + model gateway, `key`/`contentType` pada SEMUA lazy list,
   `PieceMapCanvas` render `drawRect` langsung, TalkBack `contentDescription`/`stateDescription`,
   `tabular-nums` (`fontFeatureSettings "tnum"`), Windows `iced` event-driven (idle CPU rendah).
-- Koordinasi: Status Board issue #2 (komentar `7981866731`, `7986506941`, `8061213340`); handoff
-  issue #10 selesai di sisi UI; menunggu tag `core-ready-v1.0.0` + koordinasi `v1.0.0`.
+- Koordinasi: Status Board issue #2 (komentar `7981866731`, `7986506941`, `8061213340`,
+  `8066751882`); handoff issue #10 selesai di sisi UI; `core-ready-v1.0.0` terbit (PR #16) dan
+  M4 penuh selesai (PR #35). Tersisa koordinasi eksekusi `v1.0.0` (M7).
