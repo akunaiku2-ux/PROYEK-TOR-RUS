@@ -69,10 +69,16 @@ Each row lists its status as **Selesai & teruji CI** (the code is in CI and the 
 
 ## 4. Green CI evidence
 
-- **Tag `core-ready-v1.0.0`** points to merge commit `b69e666` (PR #16, merged into `main`).
-  The CI runs for this tag were started with `workflow_dispatch`, because `ci-rust.yml` and
-  `ci-ffi-check.yml` trigger on branch pushes only. Run IDs for the final tag are in the Status Board
-  comment (issue #2).
+- **Tag `core-ready-v1.0.0`** (annotated, object `b80f577`) peels to merge commit `e1a49c2`
+  (PR #36, merged into `main`). An earlier version of this report named `b69e666` (PR #16); that
+  was wrong and is corrected here. The CI runs for this tag were started with `workflow_dispatch`,
+  because `ci-rust.yml` and `ci-ffi-check.yml` trigger on branch pushes only:
+  - `ci-rust`: `51921989179` (success)
+  - `ci-ffi-check`: `51921991350` (success)
+- **Current `main` head `c3a698f`** (PR #39, which adds the `enable_lsd`, `enable_upnp`, and
+  `enable_utp` wiring, the CI-confirmed docs, and the rustfmt fixes): all checks green. Runs:
+  `ci-rust` push `51935098099`, `ci-rust` dispatch `51935134650`, `ci-ffi-check` push
+  `51935098079`, `ci-ffi-check` dispatch `51935137205`. PR #39 checks at `8466ff6`: 20 of 20 success.
 - **Run IDs on `b69e666` (verified green before tagging):**
   - `ci-rust`: `51916819563`
   - `ci-ffi-check`: `51916821926`
