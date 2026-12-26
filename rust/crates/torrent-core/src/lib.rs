@@ -1299,7 +1299,9 @@ mod tests {
         let (engine, dir) = engine_in_temp("no-seed-default");
         let _ = std::fs::remove_dir_all(&dir);
         engine.start().await.unwrap();
-        engine.set_setting("no_seed_default", serde_json::json!(true)).unwrap();
+        engine
+            .set_setting("no_seed_default", serde_json::json!(true))
+            .unwrap();
         let id = engine
             .add_torrent_bytes(sample_torrent("no-seed-default"))
             .await
