@@ -84,11 +84,7 @@ class UniFFITorrentGateway(context: Context) : TorrentGateway {
         runCatching { created.selfCheck() }
             .onSuccess { report ->
                 _state.update {
-                    it.copy(
-                        offline = false,
-                        engineLabel = report.engineVersion,
-                        cacheQuotaBytes = loadQuota(report),
-                    )
+                    it.copy(offline = false, engineLabel = report.engineVersion)
                 }
             }
         runCatching { created.storageStatus() }
@@ -189,7 +185,7 @@ class UniFFITorrentGateway(context: Context) : TorrentGateway {
                 } else {
                     0f
                 },
-                isPrivate = STREAM_ONLY_UNKNOWN_PRIVATE && id in streamOnlyIds && false,
+                isPrivate = false, // Not exported in the detail record yet.
             ),
             files = files,
             peers = emptyList(), // Peer detail is not exported by the core yet.
