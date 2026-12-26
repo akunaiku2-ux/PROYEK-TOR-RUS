@@ -26,7 +26,9 @@ under another name, the row says so.
 | Every `unsafe` block has a `// SAFETY:` comment | Yes: `torrent-ffi/src/fd_bridge.rs`, `torrent-http/src/disk.rs` (2 blocks) |
 | No `openssl-sys`, `frostwire-rlibtorrent`, or GUI crate in `rust/Cargo.lock` | Confirmed by grep |
 | `ci-rust.yml` green (fmt, clippy `-D warnings`, test, cargo-deny, cargo-audit) | Yes on commit `647a33a`: run `51785049623` (all six jobs success) |
+| `ci-rust.yml` green on the LSD/UPnP/uTP wiring | Yes on commit `75d12b7`: run `51932422308` (all six jobs success, including `cargo test --workspace`) |
 | `ci-ffi-check.yml` green (16 KB alignment, `rqbit` symbols, UniFFI Kotlin, `windows-latest` check) | Yes on commit `647a33a`: run `51785049625` |
+| `ci-ffi-check.yml` green on `75d12b7` | Yes: run `51932422305` |
 
 ## Known gaps and accepted risks
 
