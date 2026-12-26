@@ -1,6 +1,7 @@
 //! Selected-torrent detail panel: Overview / Pieces / Files / Peers / Trackers (UI §8.2).
-//! The piece map renders verified progress as a deterministic piece grid until the live piece
-//! bitmap arrives with the engine session (core-ready); file priorities are real UI state.
+//! The piece map renders live engine buckets when loaded (shell + bridge), falling back to a
+//! deterministic verified-progress grid for rows that never came from the live engine;
+//! file priorities are real UI state.
 
 use iced::widget::{button, column, container, pick_list, progress_bar, row, scrollable, text};
 use iced::{Alignment::Center, Element, Fill, Length, Theme};
