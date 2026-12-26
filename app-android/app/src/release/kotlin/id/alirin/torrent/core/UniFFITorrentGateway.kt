@@ -150,7 +150,7 @@ class UniFFITorrentGateway(context: Context) : TorrentGateway {
     override suspend fun sessionDetail(id: String): TorrentDetail? {
         val record = try {
             ffi { core().getTorrentDetail(id) }
-        } catch (e: uniffi.torrent_ffi.FfiError.NotFound) {
+        } catch (e: uniffi.torrent_ffi.FfiException.NotFound) {
             return null
         }
         val info = record.summary.toTorrentInfo(detailName = record.files.firstOrNull()?.path)
@@ -559,13 +559,6 @@ class UniFFITorrentGateway(context: Context) : TorrentGateway {
         const val LOGS_LIMIT = 200u
         val IPV4_REGEX = Regex("""\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b""")
         val PLAYABLE_EXTENSIONS = setOf(
-            "mkv", "mp4", "avi", "mov", "webm", "m4v", "ts", "m2ts",
-            "mp3", "m4a", "flac", "opus", "ogg", "wav",
-        )
-        const val STREAM_ONLY_UNKNOWN_PRIVATE = false
-    }
-}
- PLAYABLE_EXTENSIONS = setOf(
             "mkv", "mp4", "avi", "mov", "webm", "m4v", "ts", "m2ts",
             "mp3", "m4a", "flac", "opus", "ogg", "wav",
         )
