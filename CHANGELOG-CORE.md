@@ -9,6 +9,9 @@
 - Tracker add and remove are tested on a live torrent (`tracker_edits_add_and_remove_on_a_live_torrent`).
 - `docs/contracts/core-api-spec.md`: the BAB 13.3 name table is checked against the code.
 - `rust/.cargo/config.toml` removed (handoff #10 closed).
+- Settings now applied: `enable_lsd`, `enable_upnp`, `enable_utp`, `enable_pex` (patch `rust/patches/0002`
+  to the pinned rqbit fork), `webseed_enabled`, `global_max_ul_bps`, `no_seed_default` (CI-confirmed on `088b3ab`).
+  `default_run_mode` is read by the UI; the core applies no logic for it.
 
 ### Added
 - `cargo-audit` job in `ci-rust.yml`, which runs `cargo audit --deny warnings` (BAB 17).

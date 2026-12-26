@@ -40,10 +40,11 @@ Each row lists its status as **Selesai & teruji CI** (the code is in CI and the 
 
 **Not implemented, by decision or by gap:**
 - UPnP port mapping (see above).
-- `enable_pex`: stored as a setting but not applied. The pinned librqbit fork always sends PEX,
-  and turning it off needs a patch to the fork (listed in `docs/contracts/core-api-spec.md`).
-- `global_max_ul_bps`, `no_seed_default`, `webseed_enabled`, `default_run_mode`: stored but not
-  applied by the engine.
+- `default_run_mode`: stored and validated. The core applies no logic: the UI chooses between
+  `add_torrent` and `add_stream_only_torrent` and reads this value for its default.
+- Applied in `088b3ab` (CI-confirmed): `enable_pex` through patch `rust/patches/0002` to the pinned
+  rqbit fork, `webseed_enabled`, `global_max_ul_bps`, `no_seed_default`. See
+  `docs/contracts/core-api-spec.md`.
 - `TlsMode::PlatformVerifier`: refused.
 - The FFI does not export the peers, web seeds, or speed history fields of `TorrentDetailRecord`
   (listed in `docs/contracts/uniffi-contract.md`).
