@@ -35,13 +35,15 @@ Each row lists its status as **Selesai & teruji CI** (the code is in CI and the 
 | `torrent-ffi` (UniFFI surface, FD helper, `Weak` listener) | Selesai & teruji CI | `ci-ffi-check`: 16 KB alignment, `rqbit` symbols, Kotlin bindings generated, `windows-latest` check |
 | Stream-only playback in a real player (ExoPlayer, VLC) | Perlu uji perangkat fisik | depends on AGENT-UI and a device |
 | Android Doze and OEM battery behaviour | Perlu uji perangkat fisik | not testable in CI |
-| NAT / UPnP on a real router | Perlu uji jaringan | **UPnP is not implemented.** The default does not accept incoming connections. DHT is on. |
+| NAT / UPnP on a real router | Perlu uji jaringan | UPnP port mapping is wired through `enable_upnp` (CI-confirmed on `75d12b7`, default off, needs `listen_port` set). Real router behaviour is untested. DHT is on. |
 | Public 4K torrents | Perlu uji jaringan | not testable in CI |
 
 **Not implemented, by decision or by gap:**
 - UPnP port mapping (see above).
-- `enable_pex`, `enable_lsd`, `enable_utp`: stored as settings but not applied by the engine
-  (listed in `docs/contracts/core-api-spec.md`).
+- `enable_pex`: stored as a setting but not applied. The pinned librqbit fork always sends PEX,
+  and turning it off needs a patch to the fork (listed in `docs/contracts/core-api-spec.md`).
+- `global_max_ul_bps`, `no_seed_default`, `webseed_enabled`, `default_run_mode`: stored but not
+  applied by the engine.
 - `TlsMode::PlatformVerifier`: refused.
 - The FFI does not export the peers, web seeds, or speed history fields of `TorrentDetailRecord`
   (listed in `docs/contracts/uniffi-contract.md`).
