@@ -202,7 +202,7 @@ fn engine_command(
         Message::Tick => {
             // F5: re-announce the selected torrent's trackers, then refresh rows.
             let bridge = bridge.clone()?;
-            match state.selected_id.and_then(|id| row_hash(id)) {
+            match state.selected_id.and_then(&row_hash) {
                 Some(hash) => Some(bridge_op_command(bridge, move |b| {
                     b.force_reannounce(&hash)
                 })),
