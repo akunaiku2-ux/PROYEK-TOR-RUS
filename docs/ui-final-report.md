@@ -1,7 +1,7 @@
 # Laporan Akhir — AGENT-UI (format wajib §15.2)
 
-> Status: **draf siap saji** — butir yang bergantung rilis final (`v1.0.0`) ditandai dan akan
-> diisi otomatis saat GitHub Release terbit. Semua bukti diambil langsung dari CI GitHub Actions.
+> Status: **final** — GitHub Release `v1.0.0` terbit 2026-12-26 (run `51930516068`, tag
+> `v1.0.0` @ `634098a`). Semua bukti diambil langsung dari CI GitHub Actions.
 
 ## 1. Identitas Proyek & ADR
 
@@ -57,16 +57,19 @@ berbeda. Semuanya tercakup pada skrip **`docs/uat-checklist.md`** (dijalankan sa
 ## 4. Bukti Nyata GitHub Actions & Artifact
 
 - **Repo:** `https://github.com/akunaiku2-ux/PROYEK-TOR-RUS`
-- **GitHub Release `v1.0.0`:** *(diisi saat tag `v1.0.0` — rantai rilis sudah terverifikasi penuh
-  lewat dry-run run `51754117095`)*
+- **GitHub Release `v1.0.0`:** https://github.com/akunaiku2-ux/PROYEK-TOR-RUS/releases/tag/v1.0.0
+  (terbit 2026-12-26T09:57:16Z dari run `51930516068` pada tag `v1.0.0` @ `634098a`;
+  aset: `app-release.apk` 26.337.996 B, `app-windows-x64-portable.zip` 9.574.926 B,
+  `SHA256SUMS.txt`)
 - **Run ID hijau `main`:**
+  - `release.yml` — rilis final `51930516068` SUCCESS (android + windows via `workflow_call`,
+    perakitan `SHA256SUMS.txt`, GitHub Release terbit); dry-run pasca-M4 `51929844968` SUCCESS
+    (`release-dryrun-assets` 19.240.369 B, marker `signing-status-signed-release`)
   - `ci-android-arm64.yml` — `51290430372` (artifact `signing-status-signed-release` + `android-arm64-apk`)
   - `ci-windows.yml` — `51267231504` (zip + `--version`/`--self-check` exit 0); verifikasi §12.2
     terbaru `51765290689` SUCCESS (clippy + unit test sort/banner/shortcut + assert isi zip §9.2)
-  - `release.yml` — dry-run `51754117095` (kedua CI + perakitan `SHA256SUMS.txt` sukses; perilisan
-    hanya aktif pada tag `v*.*.*`)
 - **Bukti APK `arm64-v8a`:**
-  - Ukuran: **3.869.759 B** (`app-release.apk`, R8/minify aktif; debug 26,8 MB)
+  - Ukuran rilis final: **26.337.996 B** (`app-release.apk` pada GitHub Release `v1.0.0`, signed via secrets — marker `signing-status-signed-release` run `51930516068`; R8/minify aktif)
   - **16 KB ELF:** langkah CI *"Verify 16 KB ELF LOAD alignment"* menjalankan `llvm-readelf -l`
     dan mencetak **`LOAD Alignments: ['0x4000', ...]`** dengan asersi `>= 0x4000`; simbol
     `uniffi_torrent_ffi` diverifikasi via `llvm-nm -D` pada `libtorrent_ffi.so`
@@ -116,7 +119,7 @@ berbeda. Semuanya tercakup pada skrip **`docs/uat-checklist.md`** (dijalankan sa
 | Handoff #10 | prepare-rqbit CI, tabel patch windows, lock bot | ✅ | PR #15 |
 | §15.2 kepatuhan | Laporan format wajib, checklist BAB 13, UAT checklist, §12 test/perf | ✅ | PR #22–#26 |
 | **M4 penuh** | TLS init hook (UI-HC-13), surface gateway penuh, preview off (release), Windows live | ✅ | PR #35 (merge `f330917`); `build-android-arm64` + `build-windows-portable` + clippy/fmt/test hijau di `962dc95` |
-| **M7 eksekusi** | Tag `v1.0.0`, verifikasi GitHub Release, laporan final | ⏳ | koordinasi Status Board |
+| **M7 eksekusi** | Tag `v1.0.0`, verifikasi GitHub Release, laporan final | ✅ | Release https://github.com/akunaiku2-ux/PROYEK-TOR-RUS/releases/tag/v1.0.0 (run `51930516068`) |
 
 ## Lampiran B. Arsitektur integrasi & signing
 
@@ -174,5 +177,7 @@ pada detail sehingga daftar peer kosong dan kecepatan per-torrent 0 secara jujur
   `PieceMapCanvas` render `drawRect` langsung, TalkBack `contentDescription`/`stateDescription`,
   `tabular-nums` (`fontFeatureSettings "tnum"`), Windows `iced` event-driven (idle CPU rendah).
 - Koordinasi: Status Board issue #2 (komentar `7981866731`, `7986506941`, `8061213340`,
-  `8066751882`); handoff issue #10 selesai di sisi UI; `core-ready-v1.0.0` terbit (PR #16) dan
-  M4 penuh selesai (PR #35). Tersisa koordinasi eksekusi `v1.0.0` (M7).
+  `8066751882`); handoff issue #10 selesai di sisi UI; `core-ready-v1.0.0` terbit (PR #16),
+  M4 penuh selesai (PR #35), dan rilis joint `v1.0.0` terbit (run `51930516068`) setelah
+  AGENT-CORE menyatakan kesiapan di Status Board. Sisa pekerjaan UI: UAT perangkat fisik
+  (`docs/uat-checklist.md`) oleh manusia.
