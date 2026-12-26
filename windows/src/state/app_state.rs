@@ -561,8 +561,11 @@ impl AppState {
                 Command::none()
             }
             Message::TogglePlay(id) => {
-                // ADR-0101: hand off to the user's external player via the loopback URL.
-                Command::perform(launch_player(id), Message::PlayerLaunched)
+                // ADR-0101: the shell owns the side effect — it asks the live engine for a
+                // loopback stream URL and launches the external player with it, then reports
+                // back via PlayerLaunched. The reducer stays pure.
+                let _ = id;
+                Command::none()
             }
             Message::PauseAll => {
                 for t in &mut self.torrents {
@@ -869,13 +872,6 @@ impl AppState {
 }
 
 // Side-effecting helpers used by the reducer (kept here so `update` stays the single entry point).
-async fn launch_player(id: u64) -> String {
-    match crate::platform::player::launch_for(id) {
-        Ok(msg) => msg,
-        Err(e) => format!("Player launch failed: {e}"),
-    }
-}
-
 async fn pick_torrent_file() -> Message {
     let path = tokio::task::spawn_blocking(|| {
         rfd::FileDialog::new()

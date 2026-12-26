@@ -59,6 +59,178 @@ pub fn shortcut_message(key: &Key, modifiers: iced::keyboard::Modifiers) -> Opti
     }
 }
 
+/// M4 engine side effects for actions the pure reducer only models optimistically.
+/// Captures engine keys from `state` *before* the reducer runs, then performs the real
+/// bridge call on a blocking worker (the bridge owns its own runtime) and replaces the
+/// rows with the engine's refreshed list. Returns `None` for non-engine messages.
+fn engine_command(
+    state: &AppState,
+    bridge: &Option<EngineBridge>,
+    message: &Message,
+) -> Option<Command<Message>> {
+    use crate::state::app_state::{AddTab, TorrentState};
+
+    let row_hash = |id: u64| {
+        state
+            .torrents
+            .iter()
+            .find(|t| t.id == id)
+            .map(|t| t.info_hash.clone())
+            .filter(|h| !h.is_empty())
+    };
+
+    match message {
+        Message::SubmitAdd => {
+            let valid = match state.add.tab {
+                AddTab::Magnet => state.add.magnet.starts_with("magnet:?"),
+                AddTab::Http => {
+                    state.add.url.starts_with("http://") || state.add.url.starts_with("https://")
+                }
+                AddTab::Torrent => !state.add.file_path.is_empty(),
+            };
+            if !valid {
+                return None;
+            }
+            let Some(bridge) = bridge.clone() else {
+                return Some(Command::perform(
+                    async {
+                        Message::EngineNotice("Engine unavailable — add not sent".into())
+                    },
+                    |m| m,
+                ));
+            };
+            let tab = state.add.tab;
+            let magnet = state.add.magnet.clone();
+            let url = state.add.url.clone();
+            let file_path = state.add.file_path.clone();
+            Some(bridge_op_command(bridge, move |b| {
+                match tab {
+                    AddTab::Magnet => b.add_magnet(&magnet),
+                    AddTab::Http => b.add_http(&url),
+                    AddTab::Torrent => {
+                        let bytes = std::fs::read(&file_path)
+                            .map_err(|e| format!("cannot read .torrent file: {e}"))?;
+                        b.add_torrent_bytes(bytes)
+                    }
+                }
+                .map(|_| ())
+            }))
+        }
+        Message::TogglePause(id) => {
+            let hash = row_hash(*id)?;
+            let was_paused = state
+                .torrents
+                .iter()
+                .find(|t| t.id == *id)
+                .map(|t| t.state == TorrentState::Paused)
+                .unwrap_or(false);
+            let bridge = bridge.clone()?;
+            Some(bridge_op_command(bridge, move |b| {
+                if was_paused {
+                    b.resume(&hash)
+                } else {
+                    b.pause(&hash)
+                }
+            }))
+        }
+        Message::PauseAll => {
+            let bridge = bridge.clone()?;
+            Some(bridge_op_command(bridge, |b| b.pause_all()))
+        }
+        Message::ResumeAll => {
+            let bridge = bridge.clone()?;
+            Some(bridge_op_command(bridge, |b| b.resume_all()))
+        }
+        Message::KeepFile(id) => {
+            let hash = row_hash(*id)?;
+            let bridge = bridge.clone()?;
+            Some(bridge_op_command(bridge, move |b| b.keep_file(&hash)))
+        }
+        Message::DeleteTorrent(id) => {
+            let hash = row_hash(*id)?;
+            let bridge = bridge.clone()?;
+            Some(bridge_op_command(bridge, move |b| b.remove(&hash, false)))
+        }
+        Message::ConfirmDelete(delete_files) => {
+            let id = state.pending_delete?;
+            let hash = row_hash(id)?;
+            let delete_files = *delete_files;
+            let bridge = bridge.clone()?;
+            Some(bridge_op_command(bridge, move |b| {
+                b.remove(&hash, delete_files)
+            }))
+        }
+        Message::TogglePlay(id) => {
+            let label = state
+                .torrents
+                .iter()
+                .find(|t| t.id == *id)
+                .map(|t| t.name.clone())
+                .unwrap_or_default();
+            let Some(hash) = row_hash(*id) else {
+                return Some(Command::perform(
+                    async {
+                        Message::PlayerLaunched(
+                            "Player unavailable: this torrent is not in the live engine".into(),
+                        )
+                    },
+                    |m| m,
+                ));
+            };
+            let Some(bridge) = bridge.clone() else {
+                return Some(Command::perform(
+                    async {
+                        Message::PlayerLaunched("Player unavailable: engine offline".into())
+                    },
+                    |m| m,
+                ));
+            };
+            Some(Command::perform(
+                async move {
+                    let launched = tokio::task::spawn_blocking(move || {
+                        let (url, _file) = bridge.external_stream_url(&hash)?;
+                        platform::player::launch_with_url(&url, &label)
+                    })
+                    .await;
+                    match launched {
+                        Ok(Ok(text)) => Message::PlayerLaunched(text),
+                        Ok(Err(e)) => Message::PlayerLaunched(format!("Player launch failed: {e}")),
+                        Err(e) => {
+                            Message::PlayerLaunched(format!("Player launch failed: {e}"))
+                        }
+                    }
+                },
+                |m| m,
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// Run one blocking bridge operation, then refresh rows from the engine itself.
+fn bridge_op_command<F>(bridge: EngineBridge, op: F) -> Command<Message>
+where
+    F: FnOnce(EngineBridge) -> Result<(), String> + Send + 'static,
+{
+    Command::perform(
+        async move {
+            let rows_bridge = bridge.clone();
+            match tokio::task::spawn_blocking(move || op(bridge)).await {
+                Ok(Ok(())) => {
+                    match tokio::task::spawn_blocking(move || rows_bridge.rows()).await {
+                        Ok(Ok(rows)) => Message::RowsRefreshed(rows),
+                        Ok(Err(e)) => Message::EngineNotice(format!("engine refresh failed: {e}")),
+                        Err(e) => Message::EngineNotice(format!("engine task failed: {e}")),
+                    }
+                }
+                Ok(Err(e)) => Message::EngineNotice(e),
+                Err(e) => Message::EngineNotice(format!("engine task failed: {e}")),
+            }
+        },
+        |m| m,
+    )
+}
+
 impl App {
     fn init(
         tray_rx: Option<Receiver<Message>>,
@@ -123,6 +295,11 @@ impl App {
             while let Ok(m) = rx.try_recv() {
                 tasks.push(self.state.update(m));
             }
+        }
+        // M4: engine-backed actions run against the live bridge (reducer stays pure,
+        // optimistic row changes are overwritten by the engine's own refreshed rows).
+        if let Some(cmd) = engine_command(&self.state, &self.bridge, &message) {
+            tasks.push(cmd);
         }
         tasks.push(self.state.update(message));
         let tip = platform::tray::tooltip_text(self.state.status.down, self.state.status.up);
