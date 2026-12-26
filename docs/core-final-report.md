@@ -76,6 +76,10 @@ Each row lists its status as **Selesai & teruji CI** (the code is in CI and the 
   because `ci-rust.yml` and `ci-ffi-check.yml` trigger on branch pushes only:
   - `ci-rust`: `51921989179` (success)
   - `ci-ffi-check`: `51921991350` (success)
+- **Final core tag `core-ready-v1.0.1`** points to `4c464b6` (`main` after PR #48, which contains all core
+  work). Green on the tag by `workflow_dispatch`: `ci-rust` `51981563857`, `ci-ffi-check` `51981566556`.
+  It was created because `core-ready-v1.0.0` is published (and the joint `v1.0.0` release uses it) and
+  was not moved. The `v1.0.0` tag keeps its evidence below.
 - **Current `main` head `c3a698f`** (PR #39, which adds the `enable_lsd`, `enable_upnp`, and
   `enable_utp` wiring, the CI-confirmed docs, and the rustfmt fixes): all checks green. Runs:
   `ci-rust` push `51935098099`, `ci-rust` dispatch `51935134650`, `ci-ffi-check` push
