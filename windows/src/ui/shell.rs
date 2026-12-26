@@ -203,21 +203,25 @@ fn engine_command(
             // F5: re-announce the selected torrent's trackers, then refresh rows.
             let bridge = bridge.clone()?;
             match state.selected_id.and_then(|id| row_hash(id)) {
-                Some(hash) => {
-                    Some(bridge_op_command(bridge, move |b| b.force_reannounce(&hash)))
-                }
+                Some(hash) => Some(bridge_op_command(bridge, move |b| {
+                    b.force_reannounce(&hash)
+                })),
                 None => Some(bridge_op_command(bridge, |_| Ok(()))),
             }
         }
         Message::GlobalDlCapChanged(v) => {
             let bridge = bridge.clone()?;
             let (dl, ul) = (*v, state.settings.global_ul_cap);
-            Some(bridge_op_command(bridge, move |b| b.set_global_limits(dl, ul)))
+            Some(bridge_op_command(bridge, move |b| {
+                b.set_global_limits(dl, ul)
+            }))
         }
         Message::GlobalUlCapChanged(v) => {
             let bridge = bridge.clone()?;
             let (dl, ul) = (state.settings.global_dl_cap, *v);
-            Some(bridge_op_command(bridge, move |b| b.set_global_limits(dl, ul)))
+            Some(bridge_op_command(bridge, move |b| {
+                b.set_global_limits(dl, ul)
+            }))
         }
         Message::SelectTorrent(Some(id)) => {
             let hash = row_hash(*id)?;
@@ -225,8 +229,7 @@ fn engine_command(
             Some(Command::perform(
                 async move {
                     let loaded =
-                        tokio::task::spawn_blocking(move || bridge.piece_buckets(&hash, 128))
-                            .await;
+                        tokio::task::spawn_blocking(move || bridge.piece_buckets(&hash, 128)).await;
                     match loaded {
                         Ok(Ok(buckets)) => Message::PieceMapLoaded(buckets),
                         _ => Message::PieceMapLoaded(Vec::new()),
