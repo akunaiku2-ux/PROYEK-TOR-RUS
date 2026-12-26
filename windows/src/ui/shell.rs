@@ -55,7 +55,7 @@ pub fn shortcut_message(key: &Key, modifiers: iced::keyboard::Modifiers) -> Opti
         Key::Named(key::Named::Enter) => Some(Message::EnterPressed),
         Key::Named(key::Named::Delete) => Some(Message::DeletePressed),
         Key::Named(key::Named::Escape) => Some(Message::EscapePressed),
-        // F5 refresh tick; tracker re-announce lands with the live engine (M4).
+        // F5 refresh tick: the shell re-announces the selected torrent via the live engine.
         Key::Named(key::Named::F5) => Some(Message::Tick),
         _ => None,
     }
@@ -194,6 +194,42 @@ fn engine_command(
                         Ok(Ok(text)) => Message::PlayerLaunched(text),
                         Ok(Err(e)) => Message::PlayerLaunched(format!("Player launch failed: {e}")),
                         Err(e) => Message::PlayerLaunched(format!("Player launch failed: {e}")),
+                    }
+                },
+                |m| m,
+            ))
+        }
+        Message::Tick => {
+            // F5: re-announce the selected torrent's trackers, then refresh rows.
+            let bridge = bridge.clone()?;
+            match state.selected_id.and_then(|id| row_hash(id)) {
+                Some(hash) => {
+                    Some(bridge_op_command(bridge, move |b| b.force_reannounce(&hash)))
+                }
+                None => Some(bridge_op_command(bridge, |_| Ok(()))),
+            }
+        }
+        Message::GlobalDlCapChanged(v) => {
+            let bridge = bridge.clone()?;
+            let (dl, ul) = (*v, state.settings.global_ul_cap);
+            Some(bridge_op_command(bridge, move |b| b.set_global_limits(dl, ul)))
+        }
+        Message::GlobalUlCapChanged(v) => {
+            let bridge = bridge.clone()?;
+            let (dl, ul) = (state.settings.global_dl_cap, *v);
+            Some(bridge_op_command(bridge, move |b| b.set_global_limits(dl, ul)))
+        }
+        Message::SelectTorrent(Some(id)) => {
+            let hash = row_hash(*id)?;
+            let bridge = bridge.clone()?;
+            Some(Command::perform(
+                async move {
+                    let loaded =
+                        tokio::task::spawn_blocking(move || bridge.piece_buckets(&hash, 128))
+                            .await;
+                    match loaded {
+                        Ok(Ok(buckets)) => Message::PieceMapLoaded(buckets),
+                        _ => Message::PieceMapLoaded(Vec::new()),
                     }
                 },
                 |m| m,

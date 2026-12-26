@@ -246,6 +246,48 @@ impl EngineBridge {
         }
     }
 
+    /// Re-announce one torrent's trackers now (the core re-adds it with files kept).
+    pub fn force_reannounce(&self, info_hash: &str) -> Result<(), String> {
+        self.inner
+            .runtime
+            .block_on(self.inner.engine.force_reannounce(info_hash))
+            .map_err(|e| e.to_string())
+    }
+
+    /// Live piece buckets for the torrent's largest file (the detail panel's piece grid).
+    /// Bucket values: 0 = no pieces in the group, 1 = some, 2 = all.
+    pub fn piece_buckets(&self, info_hash: &str, max_buckets: u32) -> Result<Vec<u8>, String> {
+        let detail = self
+            .inner
+            .engine
+            .get_torrent_detail(info_hash)
+            .map_err(|e| e.to_string())?;
+        let file_index = detail
+            .files
+            .iter()
+            .max_by_key(|f| f.length)
+            .map(|f| f.index)
+            .unwrap_or(0);
+        let map = self
+            .inner
+            .engine
+            .get_piece_map_for_file(info_hash, file_index, max_buckets)
+            .map_err(|e| e.to_string())?;
+        Ok(map.buckets)
+    }
+
+    /// Apply global download/upload caps (bytes/sec; 0 = unlimited) via core settings.
+    pub fn set_global_limits(&self, down_bps: u64, up_bps: u64) -> Result<(), String> {
+        self.inner
+            .engine
+            .set_setting_json("global_max_dl_bps", &down_bps.to_string())
+            .map_err(|e| e.to_string())?;
+        self.inner
+            .engine
+            .set_setting_json("global_max_ul_bps", &up_bps.to_string())
+            .map_err(|e| e.to_string())
+    }
+
     /// Grant an external-player loopback URL for the torrent's first playable file
     /// (or its first file). Returns `(url, file_name)`.
     pub fn external_stream_url(&self, info_hash: &str) -> Result<(String, String), String> {

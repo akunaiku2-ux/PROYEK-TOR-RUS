@@ -87,7 +87,16 @@ pub fn view<'a>(state: &'a AppState, pal: Palette) -> Element<'a, Message> {
     }
 
     let body: Element<'_, Message> = match state.detail_tab {
-        1 => pieces_tab(t, state.lang, pal),
+        1 => pieces_tab(
+            t,
+            state.lang,
+            pal,
+            if state.selected_id == Some(t.id) {
+                &state.selected_piece_buckets
+            } else {
+                &[]
+            },
+        ),
         2 => files_tab(t, state, pal),
         3 => peers_tab(state, pal),
         4 => trackers_tab(state, pal),
@@ -183,22 +192,43 @@ fn overview_tab<'a>(t: &TorrentRow, state: &'a AppState, pal: Palette) -> Elemen
     .into()
 }
 
-fn pieces_tab<'a>(torrent: &'a TorrentRow, lang: Lang, pal: Palette) -> Element<'a, Message> {
-    // Deterministic piece states from verified progress until the live bitmap arrives (M4).
+fn pieces_tab<'a>(
+    torrent: &'a TorrentRow,
+    lang: Lang,
+    pal: Palette,
+    live_buckets: &[u8],
+) -> Element<'a, Message> {
+    // Live buckets from the engine when present (0=none, 1=some, 2=all there); otherwise a
+    // deterministic synthesis from verified progress (rows not from the live engine).
     const COLS: usize = 32;
     const PIECES: usize = 128;
-    let done = (torrent.percent() * PIECES as f64) as usize;
+    let states: Vec<u8> = if live_buckets.is_empty() {
+        let done = (torrent.percent() * PIECES as f64) as usize;
+        (0..PIECES)
+            .map(|i| {
+                if i < done {
+                    3u8
+                } else if i == done && torrent.verified_bytes < torrent.total_bytes {
+                    2
+                } else {
+                    0
+                }
+            })
+            .collect()
+    } else {
+        live_buckets
+            .iter()
+            .map(|&b| match b {
+                2 => 3u8,
+                1 => 2,
+                _ => 0,
+            })
+            .collect()
+    };
     let mut grid = column![].spacing(2);
-    for chunk in (0..PIECES).collect::<Vec<_>>().chunks(COLS) {
+    for chunk in states.chunks(COLS) {
         let mut line = row![].spacing(2);
-        for &i in chunk {
-            let state = if i < done {
-                3u8
-            } else if i == done && torrent.verified_bytes < torrent.total_bytes {
-                2
-            } else {
-                0
-            };
+        for &state in chunk {
             let color = ui::piece_color(state, pal);
             line = line.push(
                 container(iced::widget::space())
