@@ -153,7 +153,11 @@ upsert = add baru atau toggle enabled). Nol impor `uniffi` di luar paket `core` 
 Sisa gap sisi core (dicatat untuk AGENT-CORE, bukan blocker UI): export HTTP downloads belum ada
 di `torrent-ffi` (Windows mengonsumsinya langsung in-process; Android `addHttpUrl` gagal jujur
 dengan `EngineOfflineException` sampai diekspor), peers/web seeds/speed history belum diekspor
-pada detail sehingga daftar peer kosong dan kecepatan per-torrent 0 secara jujur.
+pada detail sehingga daftar peer kosong dan kecepatan per-torrent 0 secara jujur. Catatan
+perilaku core (Status Board 2026-12-26): sebagian setting hanya disimpan/divalidasi core dan
+belum diterapkan engine — `enable_pex`, `global_max_ul_bps`, `no_seed_default`,
+`webseed_enabled`, `default_run_mode` — sedangkan `enable_lsd`/`enable_upnp`/`enable_utp` sudah
+diterapkan. UI tetap mengirim nilai sesuai layar Settings; tidak ada perubahan perilaku UI.
 
 ## Lampiran D. Verifikasi §12 (test/performa) & koordinasi
 
