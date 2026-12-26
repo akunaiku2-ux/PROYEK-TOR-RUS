@@ -76,6 +76,9 @@ async fn engine_with_cache(dir: &Path, quota_bytes: u64) -> Engine {
         mse: MseMode::Enabled,
         listen: Some(free_loopback()),
         dht: false,
+        lsd: false,
+        upnp: false,
+        utp: false,
         proxy: None,
         stream: Some(StreamCacheConfig {
             cache_dir: dir.join("cache"),

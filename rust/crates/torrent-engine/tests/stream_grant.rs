@@ -96,6 +96,9 @@ async fn granted_url_returns_the_exact_bytes_of_a_torrent_file() {
         mse: MseMode::Enabled,
         listen: Some(free_loopback()),
         dht: false,
+        lsd: false,
+        upnp: false,
+        utp: false,
         proxy: None,
         stream: None,
     })
