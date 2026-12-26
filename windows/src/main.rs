@@ -74,9 +74,38 @@ fn self_check() -> i32 {
         }
     }
 
-    // 2. Engine facade config validation (real torrent-core, never a mock).
+    // 2. Live engine self-check (real torrent-core probes, never a mock): SQLite linked
+    // and writable, data dir writable, loopback bindable, engine ready.
     match EngineBridge::new(&paths.db_dir) {
-        Ok(b) => alirin::print_line(&format!("[ok] engine facade: {}", b.version())),
+        Ok(b) => {
+            // engine_ready only counts a running session, so start before reporting.
+            if let Err(e) = b.start() {
+                alirin::print_line(&format!("[fail] engine start: {e}"));
+                failures += 1;
+            }
+            let r = b.report();
+            if r.ok() {
+                alirin::print_line(&format!(
+                    "[ok] engine self-check: {} (sqlite {} ok={} writable={} loopback={} ready={})",
+                    r.engine_version,
+                    r.sqlite_version,
+                    r.sqlite_ok,
+                    r.data_dir_writable,
+                    r.loopback_ok,
+                    r.engine_ready
+                ));
+            } else {
+                alirin::print_line(&format!(
+                    "[fail] engine self-check: {} (sqlite ok={} writable={} loopback={} ready={})",
+                    r.engine_version,
+                    r.sqlite_ok,
+                    r.data_dir_writable,
+                    r.loopback_ok,
+                    r.engine_ready
+                ));
+                failures += 1;
+            }
+        }
         Err(e) => {
             alirin::print_line(&format!("[fail] engine facade: {e}"));
             failures += 1;

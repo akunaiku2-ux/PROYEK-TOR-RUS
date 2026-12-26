@@ -49,17 +49,17 @@ fn find_in_path(name: &str) -> Option<PathBuf> {
     None
 }
 
-/// Best-effort launch of the user's player for a torrent's loopback stream URL.
-/// At M0/M3 the engine stream URL is a placeholder; the real TTL URL arrives at M4.
-pub fn launch_for(torrent_id: u64) -> Result<String, String> {
+/// Launch the user's player with a real loopback stream URL granted by the engine
+/// (`open_external_stream`, M4). The URL carries its own revocable token and is only
+/// reachable from this machine.
+pub fn launch_with_url(url: &str, label: &str) -> Result<String, String> {
     let player = detect_player().ok_or_else(|| "No mpv/VLC found".to_string())?;
-    let url = format!("http://127.0.0.1:0/stream/{torrent_id}"); // placeholder TTL URL (M4)
     std::process::Command::new(&player)
-        .arg(&url)
+        .arg(url)
         .spawn()
         .map_err(|e| format!("failed to start {}: {e}", player.display()))?;
     Ok(format!(
-        "Launched {} for torrent #{torrent_id}",
+        "Launched {} for {label}",
         player
             .file_name()
             .map(|s| s.to_string_lossy().into_owned())
