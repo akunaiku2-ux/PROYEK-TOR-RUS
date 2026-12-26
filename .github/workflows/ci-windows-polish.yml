@@ -2,6 +2,8 @@ name: Windows polish (rustfmt + lockfile)
 
 on:
   push:
+    # Branches only. A tag push has no branch to commit to, so the commit step would fail.
+    branches: ["**"]
     paths:
       - "windows/**"
 
