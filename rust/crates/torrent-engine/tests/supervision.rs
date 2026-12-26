@@ -54,6 +54,8 @@ async fn no_seed_stops_seeding_and_supervision_flushes_ledger() {
             lsd: false,
             upnp: false,
             utp: false,
+            pex: true,
+            webseed_enabled: true,
             proxy: None,
             stream: None,
         })

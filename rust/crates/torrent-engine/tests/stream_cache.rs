@@ -79,6 +79,8 @@ async fn engine_with_cache(dir: &Path, quota_bytes: u64) -> Engine {
         lsd: false,
         upnp: false,
         utp: false,
+        pex: true,
+        webseed_enabled: true,
         proxy: None,
         stream: Some(StreamCacheConfig {
             cache_dir: dir.join("cache"),

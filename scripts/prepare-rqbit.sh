@@ -38,6 +38,10 @@ done
 grep -q 'pub async fn store_verified_piece' "$SRC/crates/librqbit/src/torrent_state/live/web_seed.rs" \
   || { echo "patch 0001 did not apply" >&2; exit 1; }
 
+# Sentinel: the M3 patch adds the disable_pex toggle (rust/patches/0002). Fail loudly if it is missing.
+grep -q 'pub disable_pex: bool' "$SRC/crates/librqbit/src/session.rs" \
+  || { echo "patch 0002 did not apply" >&2; exit 1; }
+
 rm -rf "$DEST"
 mkdir -p "$ROOT/third_party"
 mv "$SRC" "$DEST"

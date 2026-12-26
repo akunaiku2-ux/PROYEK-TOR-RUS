@@ -33,6 +33,8 @@ async fn replace_trackers_keeps_hash_and_paused_state() {
         lsd: false,
         upnp: false,
         utp: false,
+        pex: true,
+        webseed_enabled: true,
         proxy: None,
         stream: None,
     })

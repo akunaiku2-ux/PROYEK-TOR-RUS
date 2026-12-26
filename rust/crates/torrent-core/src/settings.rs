@@ -233,7 +233,7 @@ impl TorrentEngine {
                     session.set_mse(mode);
                 }
             }
-            "global_max_dl_bps" => self.reapply_download_limits()?,
+            "global_max_dl_bps" | "global_max_ul_bps" => self.reapply_download_limits()?,
             _ => {}
         }
         Ok(())

@@ -72,6 +72,8 @@ async fn stream_reader_returns_the_exact_bytes_of_a_torrent_file() {
         lsd: false,
         upnp: false,
         utp: false,
+        pex: true,
+        webseed_enabled: true,
         proxy: None,
         stream: None,
     })

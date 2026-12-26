@@ -341,6 +341,8 @@ impl TorrentEngine {
         let lsd = settings::bool_setting(&self.db, "enable_lsd")?;
         let upnp = settings::bool_setting(&self.db, "enable_upnp")?;
         let utp = settings::bool_setting(&self.db, "enable_utp")?;
+        let pex = settings::bool_setting(&self.db, "enable_pex")?;
+        let webseed_enabled = settings::bool_setting(&self.db, "webseed_enabled")?;
         let listen = self.listen_addr()?;
         let quota = settings::int_setting(&self.db, "stream_cache_quota_bytes")?;
         let stream = StreamCacheConfig {
@@ -356,6 +358,8 @@ impl TorrentEngine {
             lsd,
             upnp,
             utp,
+            pex,
+            webseed_enabled,
             proxy,
             stream: Some(stream),
         })
@@ -516,6 +520,9 @@ impl TorrentEngine {
                 .map_err(|e| engine_err(&e))?;
         }
         self.apply_download_limit(session, hash)?;
+        if settings::bool_setting(&self.db, "no_seed_default")? {
+            self.set_share_limits(hash, None, None, true)?;
+        }
         self.emit(CoreEvent::TorrentAdded {
             id: hash.to_owned(),
         });
@@ -1282,6 +1289,22 @@ mod tests {
             engine.remove_tracker(&id, url).await,
             Err(TorrentCoreError::NotFound)
         );
+        engine.shutdown().await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `no_seed_default` gives every torrent added afterwards the no-seed rule (BAB 13.3).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn no_seed_default_applies_to_new_torrents() {
+        let (engine, dir) = engine_in_temp("no-seed-default");
+        let _ = std::fs::remove_dir_all(&dir);
+        engine.start().await.unwrap();
+        engine.set_setting("no_seed_default", json!(true)).unwrap();
+        let id = engine
+            .add_torrent_bytes(sample_torrent("no-seed-default"))
+            .await
+            .unwrap();
+        assert!(engine.get_torrent_detail(&id).unwrap().no_seed);
         engine.shutdown().await.unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }

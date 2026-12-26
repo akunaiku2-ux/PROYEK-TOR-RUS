@@ -1,0 +1,71 @@
+--- a/crates/librqbit/src/session.rs
++++ b/crates/librqbit/src/session.rs
+@@ -152,6 +152,7 @@
+     // Feature flags
+     #[cfg(feature = "disable-upload")]
+     _disable_upload: bool,
++    _disable_pex: bool,
+     pub ipv4_only: bool,
+     pub peer_limit: Option<usize>,
+     client_name_and_version: String,
+@@ -536,6 +537,9 @@
+     /// Disable LSD multicast
+     pub disable_local_service_discovery: bool,
+ 
++    /// Do not send peer exchange (ut_pex) messages. Incoming PEX from peers is still read.
++    pub disable_pex: bool,
++
+     /// Force IPv4 only.
+     pub ipv4_only: bool,
+ 
+@@ -622,6 +626,7 @@
+             #[cfg(feature = "disable-upload")]
+             disable_upload: false,
+             disable_local_service_discovery: false,
++            disable_pex: false,
+             ipv4_only: false,
+             encryption: Default::default(),
+             web_seed_filter: None,
+@@ -1061,6 +1066,7 @@
+ 
+                 #[cfg(feature = "disable-upload")]
+                 _disable_upload: opts.disable_upload,
++                _disable_pex: opts.disable_pex,
+                 blocklist,
+                 allowlist,
+                 lsd,
+@@ -1837,6 +1843,7 @@
+                     peer_limit: opts.peer_limit.or(self.peer_limit),
+                     #[cfg(feature = "disable-upload")]
+                     _disable_upload: self._disable_upload,
++                    _disable_pex: self._disable_pex,
+                 },
+                 connector: self.connector.clone(),
+                 session: Arc::downgrade(self),
+--- a/crates/librqbit/src/torrent_state/mod.rs
++++ b/crates/librqbit/src/torrent_state/mod.rs
+@@ -121,9 +121,14 @@
+     pub peer_limit: Option<usize>,
+     #[cfg(feature = "disable-upload")]
+     pub _disable_upload: bool,
++    pub _disable_pex: bool,
+ }
+ 
+ impl ManagedTorrentOptions {
++    pub fn disable_pex(&self) -> bool {
++        self._disable_pex
++    }
++
+     #[cfg(feature = "disable-upload")]
+     pub fn disable_upload(&self) -> bool {
+         self._disable_upload
+--- a/crates/librqbit/src/torrent_state/live/mod.rs
++++ b/crates/librqbit/src/torrent_state/live/mod.rs
+@@ -1372,6 +1372,7 @@
+         }
+ 
+         if !self.state.metadata.info.info().private
++            && !self.state.shared.options.disable_pex()
+             && hs.m.ut_pex.is_some()
+             && !self.pex_task_started.swap(true, Ordering::Relaxed)
+         {

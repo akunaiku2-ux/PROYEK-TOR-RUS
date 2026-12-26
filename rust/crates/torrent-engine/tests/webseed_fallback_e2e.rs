@@ -156,6 +156,8 @@ async fn engine_completes_a_torrent_from_its_url_list_web_seed() {
         lsd: false,
         upnp: false,
         utp: false,
+        pex: true,
+        webseed_enabled: true,
         proxy: None,
         stream: None,
     })

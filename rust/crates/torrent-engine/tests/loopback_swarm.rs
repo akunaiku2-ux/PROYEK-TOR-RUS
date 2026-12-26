@@ -53,6 +53,8 @@ fn engine_config(dir: &Path, listen: SocketAddr) -> EngineConfig {
         lsd: false,
         upnp: false,
         utp: false,
+        pex: true,
+        webseed_enabled: true,
         proxy: None,
         stream: None,
     }
